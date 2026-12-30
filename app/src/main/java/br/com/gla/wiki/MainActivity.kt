@@ -492,7 +492,6 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
                 )
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.databaseEnabled = true
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
                 webChromeClient = object : WebChromeClient() {
