@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -262,7 +265,13 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                 ),
-                title = { Text(title) },
+                title = {
+                    Text(
+                        title,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     if (selectedPage != null) {
                         IconButton(onClick = { selectedPage = null }) {
@@ -481,9 +490,22 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                settings.javaScriptEnabled = false
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.databaseEnabled = true
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                        consoleMessage?.let {
+                            android.util.Log.d(
+                                "WikiWebView",
+                                "${it.sourceId()}:${it.lineNumber()} ${it.message()}",
+                            )
+                        }
+                        return true
+                    }
+                }
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val uri = request.url
@@ -503,8 +525,27 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
             val link = if (darkTheme) "#86B0D8" else "#1D5CA8"
             val panel = if (darkTheme) "#2A2E33" else "#DFE6EE"
             val border = if (darkTheme) "#3A3F45" else "#AEBBC6"
+            val solidFont = Base64.encodeToString(
+                webView.context.assets.open("fontawesome/fa-solid-900.woff2").use { it.readBytes() },
+                Base64.NO_WRAP,
+            )
+            val brandsFont = Base64.encodeToString(
+                webView.context.assets.open("fontawesome/fa-brands-400.woff2").use { it.readBytes() },
+                Base64.NO_WRAP,
+            )
             val css = """
                 <style>
+                @font-face{font-family:'Font Awesome 6 Free';font-style:normal;font-weight:900;font-display:block;src:url(data:font/woff2;base64,$solidFont) format('woff2')}
+                @font-face{font-family:'Font Awesome 6 Brands';font-style:normal;font-weight:400;font-display:block;src:url(data:font/woff2;base64,$brandsFont) format('woff2')}
+                .fa-solid,.fas{font-family:'Font Awesome 6 Free'!important;font-weight:900!important}
+                .fa-brands,.fab{font-family:'Font Awesome 6 Brands'!important;font-weight:400!important}
+                .fa-download:before{content:'\\f019'}
+                .fa-discord:before{content:'\\f392'}
+                .fa-heart:before{content:'\\f004'}
+                .fa-youtube:before{content:'\\f167'}
+                .fa-tiktok:before{content:'\\e07b'}
+                .fa-instagram:before{content:'\\f16d'}
+                .fa-magnifying-glass:before,.fa-search:before{content:'\\f002'}
                 html,body{background:$pageBg!important;color:$pageText!important}
                 body{margin:12px;font-family:'Noto Sans','Segoe UI',sans-serif;font-size:15px;line-height:1.7}
                 img{max-width:100%!important;height:auto!important}
@@ -520,27 +561,25 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
                 .gla-home-v4 .gla-shortcuts{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px!important;width:100%!important}
                 .gla-home-v4 .gla-shortcuts a{display:flex!important;align-items:center!important;justify-content:flex-start!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important}
                 .gla-home-v4 .gla-shortcuts i,.gla-home-v4 .gla-shortcut__support-icon{color:$link!important}
-                .gla-home-v4 .gla-shortcuts i::before{display:inline-block;width:18px;text-align:center}
-                .gla-home-v4 .gla-shortcuts .fa-download::before{content:'↓'}
-                .gla-home-v4 .gla-shortcuts .fa-discord::before{content:'D'}
-                .gla-home-v4 .gla-shortcuts .fa-heart::before{content:'♥'}
-                .gla-home-v4 .gla-shortcuts .fa-youtube::before{content:'▶'}
-                .gla-home-v4 .gla-shortcuts .fa-tiktok::before{content:'♪'}
-                .gla-home-v4 .gla-shortcuts .fa-instagram::before{content:'◎'}
-                .gla-home-v4 .gla-shortcut__support-icon::before{content:'?';display:grid;place-items:center;width:18px;height:18px;border:2px solid $link;border-radius:50%;font-weight:700}
+                .gla-home-v4 .gla-shortcuts i{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:18px!important;height:18px!important;font-size:16px!important;font-style:normal!important}
+                .gla-home-v4 .gla-shortcut__support-icon{display:block!important;width:18px!important;height:18px!important;background:$link!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='m5.64 5.64 3.18 3.18m6.36 6.36 3.18 3.18m0-12.72-3.18 3.18m-6.36 6.36-3.18 3.18'/%3E%3C/svg%3E") center/contain no-repeat!important}
+                .gla-home-v4 .gla-shortcuts a{overflow:visible!important}
                 .gla-home-v4 .gla-search form{height:52px!important;border:1px solid $border!important;border-radius:14px!important;background:$panel!important}
                 .gla-home-v4 .gla-search input[type=search]{color:$pageText!important;background:transparent!important}
                 .gla-home-v4 .gla-search input[type=search]::placeholder{color:$pageText!important;opacity:.65}
                 .gla-home-v4 .gla-search__icon{display:flex!important;align-items:center!important;justify-content:center!important;color:$link!important}
-                .gla-home-v4 .gla-search__icon i{display:none!important}
-                .gla-home-v4 .gla-search__icon::before{content:'⌕';font-size:22px;font-weight:700}
+                .gla-home-v4 .gla-search__icon i{display:inline-flex!important;font-style:normal!important}
+                html[data-gla-lang="pt"] .gla-i18n-pane[data-lang="en"]{display:none!important}
+                html[data-gla-lang="en"] .gla-i18n-pane[data-lang="pt"]{display:none!important}
                 .gla-home-v4 .gla-explore{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px!important}
                 .gla-home-v4 .gla-explore__link{display:block!important;position:relative!important;padding:0!important;background:transparent!important}
                 .gla-home-v4 .gla-pg-card{display:block!important;width:100%!important;aspect-ratio:16/10!important;border-radius:10px!important;overflow:hidden!important;background:$panel!important}
                 .gla-home-v4 .gla-explore__link>span:last-child{display:block!important;position:static!important;padding:8px 2px 0!important;background:transparent!important;color:$pageText!important;font-weight:600!important}
                 </style>
             """.trimIndent()
-            val html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$css</head><body>${page.html}</body></html>"
+            val language = webView.context.getSharedPreferences("wiki_gla", android.content.Context.MODE_PRIVATE)
+                .getString("language", "pt") ?: "pt"
+            val html = "<html lang=\"${if (language == "en") "en" else "pt-BR"}\" data-gla-lang=\"$language\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><script>try{localStorage.setItem('glaLang','$language');}catch(e){}</script>$css</head><body>${page.html}</body></html>"
             webView.loadDataWithBaseURL(page.baseUrl, html, "text/html", "UTF-8", null)
         }
     )
