@@ -4,9 +4,15 @@ Aplicativo Android para consultar a [Wiki GLA](https://wiki.gla.com.br/) em port
 
 ## Baixar o aplicativo
 
+> **Status atual:** ainda não existe uma release publicada em `Sanzenkai01/Gla-Wiki-Mobile`. Portanto, o download direto ainda não está disponível.
+
+Quando uma release estiver publicada, o link direto será:
+
 [Baixar a última versão do APK](https://github.com/Sanzenkai01/Gla-Wiki-Mobile/releases/latest/download/app-release.apk)
 
-O arquivo é publicado como `app-release.apk` nas releases do repositório. Para atualizar, baixe a nova versão e confirme o SHA-256 disponível ao lado do APK na release.
+O repositório está privado: a página e o download exigem autenticação no GitHub com acesso ao repositório. Para disponibilizar o APK a qualquer pessoa sem login, o repositório precisa ser tornado público e uma release precisa ser publicada.
+
+O arquivo será publicado como `app-release.apk` nas releases do repositório. Confirme o SHA-256 disponível ao lado do APK antes de instalar.
 
 ## Recursos
 
