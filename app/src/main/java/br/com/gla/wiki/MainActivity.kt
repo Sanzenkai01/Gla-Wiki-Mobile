@@ -2,7 +2,9 @@ package br.com.gla.wiki
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -65,6 +68,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,11 +84,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import br.com.gla.wiki.data.WikiPage
 import br.com.gla.wiki.data.WikiRepository
 import br.com.gla.wiki.data.SyncWorker
-import br.com.gla.wiki.data.AppUpdate
-import br.com.gla.wiki.data.AppUpdateInstaller
-import br.com.gla.wiki.data.AppUpdateRepository
 import br.com.gla.wiki.ui.WikiBackground
 import br.com.gla.wiki.ui.WikiTheme
+import br.com.gla.wiki.ui.opening.OpeningAnimation
+import br.com.gla.wiki.ui.opening.shouldShowOpeningAnimation
+import br.com.gla.wiki.ui.settings.SettingsViewModel
+import br.com.gla.wiki.ui.settings.shouldShowStartupAppUpdateFlow
+import br.com.gla.wiki.update.AppUpdateInstaller
+import br.com.gla.wiki.update.GitHubAppUpdater
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -91,7 +101,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
-import android.widget.Toast
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,8 +121,76 @@ class MainActivity : ComponentActivity() {
         )
         scheduleWikiSync()
         setContent {
-            WikiApp(applicationContext, this)
+            val settingsViewModel: SettingsViewModel = viewModel {
+                SettingsViewModel(GitHubAppUpdater(applicationContext), BuildConfig.VERSION_NAME)
+            }
+            val updateState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+            val showOpeningAnimation = shouldShowOpeningAnimation(
+                isNewActivityInstance = savedInstanceState == null,
+                isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
+                    intent.hasCategory(Intent.CATEGORY_LAUNCHER),
+                animationsEnabled = Settings.Global.getFloat(
+                    contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ) != 0f,
+            )
+            var openingAnimationState by rememberSaveable {
+                mutableIntStateOf(
+                    if (showOpeningAnimation) OPENING_NOT_STARTED else OPENING_FINISHED,
+                )
+            }
+            Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
+                WikiApp(applicationContext, this@MainActivity)
+                if (openingAnimationState != OPENING_FINISHED ||
+                    updateState.shouldShowStartupAppUpdateFlow
+                ) {
+                    OpeningAnimation(
+                        skipEntrance = openingAnimationState == OPENING_RUNNING ||
+                            !showOpeningAnimation,
+                        animateIcon = showOpeningAnimation,
+                        checkingUpdates = updateState.isAppUpdateChecking,
+                        update = updateState.appUpdate.takeIf {
+                            updateState.shouldShowStartupAppUpdateFlow
+                        },
+                        isDownloadingUpdate = updateState.isAppUpdateDownloading,
+                        downloadProgress = updateState.appUpdateDownloadProgress,
+                        downloadedFile = updateState.appUpdateDownloadedFile.takeIf {
+                            updateState.shouldShowStartupAppUpdateFlow
+                        },
+                        updateMessage = updateState.appUpdateMessage,
+                        isUpdateError = updateState.isAppUpdateError,
+                        shouldHoldForUpdate = updateState.shouldShowStartupAppUpdateFlow,
+                        onDownloadUpdate = {
+                            updateState.appUpdate?.let(settingsViewModel::downloadAppUpdate)
+                        },
+                        onDismissUpdate = settingsViewModel::dismissAppUpdatePrompt,
+                        onInstallUpdate = ::installAppUpdate,
+                        onStarted = {
+                            if (openingAnimationState == OPENING_NOT_STARTED) {
+                                openingAnimationState = OPENING_RUNNING
+                            }
+                        },
+                        onFinished = { openingAnimationState = OPENING_FINISHED },
+                    )
+                }
+            }
         }
+    }
+
+    private fun installAppUpdate(apkFile: java.io.File) {
+        try {
+            AppUpdateInstaller.install(this, apkFile)
+        } catch (error: Exception) {
+            android.util.Log.w(TAG, "Could not open update installer.", error)
+        }
+    }
+
+    private companion object {
+        const val OPENING_NOT_STARTED = 0
+        const val OPENING_RUNNING = 1
+        const val OPENING_FINISHED = 2
+        const val TAG = "WikiGlaUpdate"
     }
 }
 
@@ -152,16 +229,6 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
     var darkTheme by remember { mutableStateOf(prefs.getString("theme", "dark") != "light") }
     var snowEnabled by remember { mutableStateOf(prefs.getBoolean("snow_enabled", true)) }
     var selectedPage by remember { mutableStateOf<String?>(null) }
-    var update by remember { mutableStateOf<AppUpdate?>(null) }
-    var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        try {
-            update = AppUpdateRepository(context).check(BuildConfig.VERSION_NAME)
-        } catch (_: Exception) {
-            // Falha ao verificar atualização não impede o uso do app.
-        }
-    }
     var favoriteTitles by remember {
         mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet().orEmpty())
     }
@@ -321,45 +388,6 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                     AboutScreen(language)
                 }
             }
-            update?.let { available ->
-                AlertDialog(
-                    onDismissRequest = { update = null },
-                    title = { Text(if (language == "pt") "Atualização disponível" else "Update available") },
-                    text = { Text("${available.tag}\n\n${if (language == "pt") "Baixar e verificar o SHA-256 antes de instalar?" else "Download and verify SHA-256 before installing?"}") },
-                    confirmButton = {
-                        Button(onClick = {
-                            scope.launch {
-                                try {
-                                    downloadedUpdate = AppUpdateRepository(context).downloadVerified(available)
-                                } catch (_: Exception) {
-                                    Toast.makeText(context, "Falha ao validar atualização.", Toast.LENGTH_LONG).show()
-                                    update = null
-                                }
-                            }
-                        }) { Text(if (language == "pt") "Baixar" else "Download") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { update = null }) { Text(if (language == "pt") "Depois" else "Later") }
-                    }
-                )
-            }
-            downloadedUpdate?.let { apk ->
-                AlertDialog(
-                    onDismissRequest = { downloadedUpdate = null },
-                    title = { Text(if (language == "pt") "Instalar atualização?" else "Install update?") },
-                    text = { Text(if (language == "pt") "O APK foi baixado e o SHA-256 foi confirmado." else "The APK was downloaded and SHA-256 was verified.") },
-                    confirmButton = {
-                        Button(onClick = {
-                            AppUpdateInstaller.install(context, apk)
-                            downloadedUpdate = null
-                            update = null
-                        }) { Text(if (language == "pt") "Instalar" else "Install") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { downloadedUpdate = null }) { Text(if (language == "pt") "Cancelar" else "Cancel") }
-                    }
-                )
-            }
         }
                 }
             }
@@ -477,14 +505,14 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
             val border = if (darkTheme) "#3A3F45" else "#AEBBC6"
             val css = """
                 <style>
-                html,body{background:transparent!important;color:$pageText}
+                html,body{background:$pageBg!important;color:$pageText!important}
                 body{margin:12px;font-family:'Noto Sans','Segoe UI',sans-serif;font-size:15px;line-height:1.7}
                 img{max-width:100%!important;height:auto!important}
                 table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;background:$panel}
                 th,td{border:1px solid $border;padding:6px}
                 a{color:$link} h1,h2,h3,h4,h5,h6{color:$heading}
                 .infobox{max-width:100%!important}
-                .gla-home-v4{background:transparent!important;color:$pageText!important;font-family:'Noto Sans','Segoe UI',sans-serif!important}
+                .gla-home-v4{background:$pageBg!important;color:$pageText!important;font-family:'Noto Sans','Segoe UI',sans-serif!important}
                 .gla-home-v4 :is(h1,h2,h3,.gla-sec__title){color:$heading!important}
                 .gla-home-v4 a,.gla-home-v4 a:visited{color:$link!important}
                 .gla-home-v4 .gla-sec__title{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700;border:0}
@@ -493,10 +521,19 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
                 .gla-home-v4 .gla-shortcuts a{display:flex!important;align-items:center!important;justify-content:flex-start!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important}
                 .gla-home-v4 .gla-shortcuts i,.gla-home-v4 .gla-shortcut__support-icon{color:$link!important}
                 .gla-home-v4 .gla-shortcuts i::before{display:inline-block;width:18px;text-align:center}
+                .gla-home-v4 .gla-shortcuts .fa-download::before{content:'↓'}
+                .gla-home-v4 .gla-shortcuts .fa-discord::before{content:'D'}
+                .gla-home-v4 .gla-shortcuts .fa-heart::before{content:'♥'}
+                .gla-home-v4 .gla-shortcuts .fa-youtube::before{content:'▶'}
+                .gla-home-v4 .gla-shortcuts .fa-tiktok::before{content:'♪'}
+                .gla-home-v4 .gla-shortcuts .fa-instagram::before{content:'◎'}
+                .gla-home-v4 .gla-shortcut__support-icon::before{content:'?';display:grid;place-items:center;width:18px;height:18px;border:2px solid $link;border-radius:50%;font-weight:700}
                 .gla-home-v4 .gla-search form{height:52px!important;border:1px solid $border!important;border-radius:14px!important;background:$panel!important}
                 .gla-home-v4 .gla-search input[type=search]{color:$pageText!important;background:transparent!important}
                 .gla-home-v4 .gla-search input[type=search]::placeholder{color:$pageText!important;opacity:.65}
-                .gla-home-v4 .gla-search__icon{color:$link!important}
+                .gla-home-v4 .gla-search__icon{display:flex!important;align-items:center!important;justify-content:center!important;color:$link!important}
+                .gla-home-v4 .gla-search__icon i{display:none!important}
+                .gla-home-v4 .gla-search__icon::before{content:'⌕';font-size:22px;font-weight:700}
                 .gla-home-v4 .gla-explore{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px!important}
                 .gla-home-v4 .gla-explore__link{display:block!important;position:relative!important;padding:0!important;background:transparent!important}
                 .gla-home-v4 .gla-pg-card{display:block!important;width:100%!important;aspect-ratio:16/10!important;border-radius:10px!important;overflow:hidden!important;background:$panel!important}
@@ -592,23 +629,42 @@ private fun SavedScreen(context: Context, key: String, language: String, onOpen:
 @Composable
 private fun AboutScreen(language: String) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
     ) {
-        Image(painterResource(R.drawable.gla_logo), contentDescription = null)
+        Image(
+            painterResource(R.drawable.gla_logo),
+            contentDescription = "Logo Wiki GLA",
+            modifier = Modifier.size(96.dp)
+        )
+        Text(
+            if (language == "pt") "Wiki GLA" else "GLA Wiki",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            "v${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
         Text(
             if (language == "pt")
-                "Wiki GLA\n\nAplicativo não oficial da comunidade, criado para facilitar o acesso à Wiki GLA."
+                "Aplicativo não oficial da comunidade, criado para facilitar o acesso à Wiki GLA."
             else
-                "GLA Wiki\n\nCommunity application created to make access to GLA Wiki easier.",
-            style = MaterialTheme.typography.bodyLarge
+                "Community application created to make access to GLA Wiki easier.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
         )
         Text(
             if (language == "pt")
                 "Créditos: equipe da Wiki GLA e da comunidade Grand Line Adventures."
             else
                 "Credits: GLA Wiki team and Grand Line Adventures community.",
-            style = MaterialTheme.typography.titleMedium
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }

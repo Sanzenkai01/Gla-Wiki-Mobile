@@ -1,4 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wiki GLA</string>
+    <string name="opening_animation_content_description">Logo da Wiki GLA</string>
+    <string name="opening_checking_updates">Verificando atualizações</string>
+    <string name="opening_downloading_update">Baixando atualização: %1$d%%</string>
+    <string name="opening_downloading_update_indeterminate">Baixando atualização</string>
+    <string name="app_update_available">Versão %1$s disponível</string>
+    <string name="app_update_downloaded_amount">%1$s de %2$s</string>
+    <string name="app_update_unknown_size">tamanho desconhecido</string>
+    <string name="app_update_download_speed">%1$s</string>
+    <string name="app_update_ready">Atualização pronta para instalar</string>
+    <string name="app_update_install_action">Instalar</string>
+    <string name="app_update_later">Depois</string>
+    <string name="app_update_download_action">Baixar</string>
+    <string name="app_update_network_error">Sem conexão com a internet.</string>
+    <string name="app_update_check_error">Não foi possível verificar a atualização.</string>
+    <string name="app_update_invalid_asset">Arquivo de atualização inválido.</string>
+    <string name="app_update_download_error">Não foi possível baixar a atualização.</string>
+    <string name="app_update_too_large">A atualização excede o tamanho permitido.</string>
+    <string name="app_update_install_error">Não foi possível concluir a instalação.</string>
+    <string name="app_update_install_failed">Falha ao instalar a atualização.</string>
 </resources>
