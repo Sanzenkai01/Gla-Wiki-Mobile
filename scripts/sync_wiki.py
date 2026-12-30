@@ -110,6 +110,42 @@ def parse_page(title):
     return data["parse"]["text"]["*"]
 
 
+def sidebar_content():
+    data = api({
+        "action": "query",
+        "prop": "revisions",
+        "rvprop": "content",
+        "rvslots": "main",
+        "titles": "MediaWiki:Sidebar",
+        "format": "json",
+    })
+    page = next(iter(data["query"]["pages"].values()))
+    return page["revisions"][0]["slots"]["main"]["*"]
+
+
+def parse_sidebar(content):
+    groups = []
+    title = ""
+    items = []
+    for raw in content.splitlines():
+        line = raw.strip()
+        if line.startswith("* ") and not line.startswith("** "):
+            if title:
+                groups.append({"title": title, "items": items})
+            title = line[2:].strip()
+            items = []
+        elif line.startswith("** "):
+            value = line[3:].strip()
+            parts = value.split("|", 1)
+            target = parts[0].strip()
+            label = parts[1].strip() if len(parts) > 1 else target
+            if target not in {"SEARCH", "TOOLBOX", "LANGUAGES"}:
+                items.append({"label": label, "target": target})
+    if title:
+        groups.append({"title": title, "items": items})
+    return [group for group in groups if group["title"] not in {"SEARCH", "TOOLBOX", "LANGUAGES"}]
+
+
 def download_asset(src, destination):
     request = urllib.request.Request(src, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -189,6 +225,10 @@ def build_package(state, output):
     )
     (build_dir / "category-members.json").write_text(
         json.dumps(category_map, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    (build_dir / "sidebar.json").write_text(
+        json.dumps({"groups": parse_sidebar(sidebar_content())}, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
 

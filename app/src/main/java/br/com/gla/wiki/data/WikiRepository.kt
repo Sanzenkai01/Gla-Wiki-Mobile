@@ -41,6 +41,16 @@ data class CategoryMembersPage(
     val continueToken: String?,
 )
 
+data class SidebarItem(
+    val label: String,
+    val target: String,
+)
+
+data class SidebarGroup(
+    val title: String,
+    val items: List<SidebarItem>,
+)
+
 class WikiRepository(context: Context) {
     private val client = OkHttpClient.Builder()
         .retryOnConnectionFailure(false)
@@ -124,6 +134,43 @@ class WikiRepository(context: Context) {
             }.orEmpty()
         }
     }
+
+    suspend fun sidebar(): List<SidebarGroup> = withContext(Dispatchers.IO) {
+        try {
+            val url = "https://wiki.gla.com.br/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=MediaWiki%3ASidebar&format=json"
+            val json = getJson(url)
+            val pages = json.getJSONObject("query").getJSONObject("pages")
+            val page = pages.getJSONObject(pages.keys().next())
+            val content = page
+                .getJSONArray("revisions")
+                .getJSONObject(0)
+                .getJSONObject("slots")
+                .getJSONObject("main")
+                .getString("*")
+            parseSidebar(content)
+        } catch (_: Exception) {
+            readBundleSidebar()
+        }
+    }
+
+    private fun readBundleSidebar(): List<SidebarGroup> {
+        val file = bundleDir.resolve("sidebar.json")
+        if (!file.exists()) return emptyList()
+        val root = JSONObject(file.readText())
+        val groups = root.optJSONArray("groups") ?: return emptyList()
+        return (0 until groups.length()).map { index ->
+            val group = groups.getJSONObject(index)
+            val items = group.optJSONArray("items") ?: org.json.JSONArray()
+            SidebarGroup(
+                title = group.getString("title"),
+                items = (0 until items.length()).map { itemIndex ->
+                    val item = items.getJSONObject(itemIndex)
+                    SidebarItem(item.getString("label"), item.getString("target"))
+                },
+            )
+        }
+    }
+
 
     suspend fun categoryMembers(
         category: String,

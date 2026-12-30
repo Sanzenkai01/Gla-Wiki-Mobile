@@ -3,9 +3,11 @@ package br.com.gla.wiki
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Base64
+import android.graphics.BitmapFactory
 import android.text.Html
 import android.text.Spanned
 import android.graphics.Typeface
@@ -28,6 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -60,6 +65,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -74,6 +80,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -109,6 +119,8 @@ import br.com.gla.wiki.data.WikiRepository
 import br.com.gla.wiki.data.WikiSearchPage
 import br.com.gla.wiki.data.WikiSearchResult
 import br.com.gla.wiki.data.CategoryMember
+import br.com.gla.wiki.data.SidebarGroup
+import br.com.gla.wiki.data.SidebarItem
 import br.com.gla.wiki.data.SyncWorker
 import br.com.gla.wiki.ui.WikiBackground
 import br.com.gla.wiki.ui.WikiTheme
@@ -202,9 +214,9 @@ class MainActivity : ComponentActivity() {
                         onFinished = { openingAnimationState = OPENING_FINISHED },
                     )
                 }
+                }
             }
         }
-    }
 
     private fun installAppUpdate(apkFile: java.io.File) {
         try {
@@ -304,14 +316,24 @@ private fun wikiSvgIconCss(color: String): String {
 private fun WikiApp(context: Context, activity: ComponentActivity) {
     val nav = rememberNavController()
     val repository = remember { WikiRepository(context) }
+    val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val prefs = remember { context.getSharedPreferences("wiki_gla", Context.MODE_PRIVATE) }
     var language by remember { mutableStateOf(prefs.getString("language", "pt") ?: "pt") }
     var darkTheme by remember { mutableStateOf(prefs.getString("theme", "dark") != "light") }
     var snowEnabled by remember { mutableStateOf(prefs.getBoolean("snow_enabled", true)) }
     var pageStack by remember { mutableStateOf<List<String>>(emptyList()) }
     val selectedPage = pageStack.lastOrNull()
-    BackHandler(enabled = pageStack.isNotEmpty()) {
-        pageStack = popArticle(pageStack)
+    var sidebarGroups by remember { mutableStateOf<List<SidebarGroup>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        sidebarGroups = repository.sidebar()
+    }
+    BackHandler(enabled = drawerState.isOpen || pageStack.isNotEmpty()) {
+        if (drawerState.isOpen) {
+            scope.launch { drawerState.close() }
+        } else {
+            pageStack = popArticle(pageStack)
+        }
     }
     var menuExpanded by remember { mutableStateOf(false) }
     var favoriteTitles by remember {
@@ -338,6 +360,41 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
         colorScheme = if (darkTheme) WikiTheme.Dark else WikiTheme.Light,
         typography = WikiTheme.Typography
     ) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                SidebarDrawer(
+                    context = context,
+                    groups = sidebarGroups,
+                    darkTheme = darkTheme,
+                    language = language,
+                    onTheme = {
+                        darkTheme = !darkTheme
+                        prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+                    },
+                    onLanguage = {
+                        language = if (language == "pt") "en" else "pt"
+                        prefs.edit().putString("language", language).apply()
+                    },
+                    onItem = { target ->
+                        scope.launch { drawerState.close() }
+                        val uri = Uri.parse(target)
+                        if ((target.startsWith("http://") || target.startsWith("https://")) &&
+                            uri.host != "wiki.gla.com.br"
+                        ) {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        } else {
+                            val internalTitle = if (uri.host == "wiki.gla.com.br") {
+                                uri.path?.removePrefix("/")?.replace("_", " ").orEmpty()
+                            } else {
+                                target
+                            }
+                            if (internalTitle.isNotBlank()) pageStack = pushArticle(pageStack, internalTitle)
+                        }
+                    },
+                )
+            },
+        ) {
         Box(modifier = Modifier.fillMaxSize()) {
             WikiBackground(darkTheme, snowEnabled, context)
             Scaffold(
@@ -355,16 +412,15 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                     )
                 },
                 navigationIcon = {
-                    if (selectedPage != null) {
-                        IconButton(onClick = { pageStack = popArticle(pageStack) }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                    Row {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Filled.Menu, contentDescription = "Abrir menu")
                         }
-                    } else {
-                        Image(
-                            painter = painterResource(R.drawable.gla_logo),
-                            contentDescription = "Logo Wiki GLA",
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
+                        if (selectedPage != null) {
+                            IconButton(onClick = { pageStack = popArticle(pageStack) }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                            }
+                        }
                     }
                 },
                 actions = {
@@ -381,17 +437,6 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                                 Icon(
                                     if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                                     contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro"
-                                )
-                            }
-                            IconButton(onClick = {
-                                snowEnabled = !snowEnabled
-                                prefs.edit().putBoolean("snow_enabled", snowEnabled).apply()
-                            }) {
-                                Icon(
-                                    Icons.Filled.AcUnit,
-                                    contentDescription = if (snowEnabled) "Desligar neve" else "Ligar neve",
-                                    tint = if (snowEnabled) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             TextButton(onClick = {
@@ -546,12 +591,12 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
         }
     }
 }
+}
 
 @Composable
 private fun BottomNav(nav: NavHostController, language: String) {
     val items = listOf(
         AppDestination.Home to (if (language == "pt") "Início" else "Home"),
-        AppDestination.Categories to (if (language == "pt") "Categorias" else "Categories"),
         AppDestination.Search to (if (language == "pt") "Busca" else "Search"),
         AppDestination.Favorites to (if (language == "pt") "Favoritos" else "Favorites"),
         AppDestination.History to (if (language == "pt") "Histórico" else "History")
@@ -582,6 +627,120 @@ private fun BottomNav(nav: NavHostController, language: String) {
                 },
                 label = { Text(label) }
             )
+        }
+    }
+}
+
+@Composable
+private fun SidebarDrawer(
+    context: Context,
+    groups: List<SidebarGroup>,
+    darkTheme: Boolean,
+    language: String,
+    onTheme: () -> Unit,
+    onLanguage: () -> Unit,
+    onItem: (String) -> Unit,
+) {
+    ModalDrawerSheet(
+        drawerContainerColor = Color(0xFF222529),
+        drawerTonalElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.gla_logo),
+                    contentDescription = "Logo Wiki GLA",
+                    modifier = Modifier.size(72.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onTheme) {
+                        Text(if (darkTheme) "Tema claro" else "Tema escuro", color = Color(0xFF86B0D8))
+                    }
+                    TextButton(onClick = onLanguage) {
+                        Text(if (language == "pt") "🇧🇷 PT" else "🇺🇸 EN", color = Color(0xFF86B0D8))
+                    }
+                }
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(groups) { group ->
+                    SidebarGroupPanel(context, group, onItem)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarGroupPanel(
+    context: Context,
+    group: SidebarGroup,
+    onItem: (String) -> Unit,
+) {
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF2A2E33),
+        tonalElevation = 0.dp,
+    ) {
+        Box {
+            SidebarDecoration(context)
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    group.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFF86B0D8),
+                )
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(8.dp))
+                group.items.forEach { item ->
+                    TextButton(
+                        onClick = { onItem(item.target) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            item.label,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFF86B0D8),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarDecoration(context: Context) {
+    val sprite = remember {
+        val file = context.filesDir.resolve("wiki-data/assets/seasonal-sprite.png")
+        file.takeIf(java.io.File::exists)?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    }
+    if (sprite != null) {
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+        ) {
+            val image = sprite.asImageBitmap()
+            val rows = listOf(0, 76, 532)
+            rows.forEachIndexed { index, sourceY ->
+                drawImage(
+                    image = image,
+                    srcOffset = IntOffset(0, sourceY),
+                    srcSize = IntSize(64, 64),
+                    dstOffset = IntOffset((size.width - 96f - index * 38f).toInt(), 0),
+                    dstSize = IntSize(64, 64),
+                )
+            }
         }
     }
 }
