@@ -20,4 +20,12 @@ class SidebarParserTest {
         assertEquals("Personagens", groups[0].items[0].label)
         assertEquals("Characters", groups[0].items[0].target)
     }
+
+    @Test
+    fun localizesSidebarGroupsAndItemsForEnglish() {
+        val sidebar = "* Sistemas\n** PVP|PvP\n** Torneios|Torneios"
+        val groups = parseSidebar(sidebar, "en")
+        assertEquals("Systems", groups[0].title)
+        assertEquals("Tournaments", groups[0].items[1].label)
+    }
 }

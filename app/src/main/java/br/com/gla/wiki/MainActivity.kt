@@ -326,8 +326,8 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
     var pageStack by remember { mutableStateOf<List<String>>(emptyList()) }
     val selectedPage = pageStack.lastOrNull()
     var sidebarGroups by remember { mutableStateOf<List<SidebarGroup>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        sidebarGroups = repository.sidebar()
+    LaunchedEffect(language) {
+        sidebarGroups = repository.sidebar(language)
     }
     BackHandler(enabled = drawerState.isOpen || pageStack.isNotEmpty()) {
         if (drawerState.isOpen) {
@@ -363,6 +363,7 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
+            gesturesEnabled = drawerState.isOpen,
             drawerContent = {
                 SidebarDrawer(
                     context = context,
@@ -758,9 +759,9 @@ private fun ArticleScreen(
     }
     var page by remember(title) { mutableStateOf<WikiPage?>(null) }
     var error by remember(title) { mutableStateOf<String?>(null) }
-    LaunchedEffect(title) {
+    LaunchedEffect(title, language) {
         try {
-            page = repository.parsePage(title)
+            page = repository.parsePage(title, language)
             val prefs = context.getSharedPreferences("wiki_gla", Context.MODE_PRIVATE)
             val history = prefs.getStringSet("history", emptySet())?.toMutableSet().orEmpty()
             prefs.edit().putStringSet("history", (history + title).take(50).toSet()).apply()
@@ -849,8 +850,10 @@ private fun WikiWebView(
                 .gla-home-v4 a,.gla-home-v4 a:visited{color:$link!important}
                 .gla-home-v4 .gla-sec__title{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700;border:0}
                 .gla-home-v4 .gla-sec__title::after{content:'';height:1px;flex:1;background:$border}
-                .gla-home-v4 .gla-shortcuts{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px!important;width:100%!important}
-                .gla-home-v4 .gla-shortcuts a{display:flex!important;align-items:center!important;justify-content:flex-start!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important}
+                .gla-home-v4 .gla-shortcuts{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;width:100%!important}
+                .gla-home-v4 .gla-shortcuts a{display:flex!important;align-items:center!important;justify-content:flex-start!important;min-width:0!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important;white-space:normal!important}
+                .gla-home-v4 .gla-shortcuts a>span:last-child{min-width:0!important;overflow-wrap:anywhere!important}
+                .gla-home-v4 .gla-shortcuts a:last-child{grid-column:1/-1!important;justify-self:center!important;width:calc(50% - 4px)!important}
                 .gla-home-v4 .gla-shortcuts i,.gla-home-v4 .gla-shortcut__support-icon{color:$link!important}
                 .gla-home-v4 .gla-shortcuts i{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:18px!important;height:18px!important;background-repeat:no-repeat!important;background-position:center!important;background-size:contain!important;font-size:0!important;font-style:normal!important}
                 .gla-home-v4 .gla-shortcut__support-icon{display:block!important;width:18px!important;height:18px!important;background:$link!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='m5.64 5.64 3.18 3.18m6.36 6.36 3.18 3.18m0-12.72-3.18 3.18m-6.36 6.36-3.18 3.18'/%3E%3C/svg%3E") center/contain no-repeat!important}
@@ -874,7 +877,37 @@ private fun WikiWebView(
                 .takeIf(String::isNotBlank)
                 ?.let { "<div class=\"gla-language-fallback\">$it</div>" }
                 .orEmpty()
-            val html = "<html lang=\"${if (language == "en") "en" else "pt-BR"}\" data-gla-lang=\"$language\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><script>try{localStorage.setItem('glaLang','$language');}catch(e){}</script>$css</head><body>$fallbackWarning${page.html}</body></html>"
+            val languageTag = if (language == "en") "en" else "pt-br"
+            val runtimeScript = """
+                <script>
+                (function(){
+                  var key='glaLang';
+                  var lang='$languageTag';
+                  function normalize(v){v=(v||'').toLowerCase();return v.indexOf('en')===0?'en':'pt';}
+                  function apply(v){
+                    var norm=normalize(v);
+                    var root=document.documentElement;
+                    root.setAttribute('data-gla-lang',norm);
+                    root.lang=norm==='en'?'en':'pt-BR';
+                    try{localStorage.setItem(key,norm==='en'?'en':'pt-br');}catch(e){}
+                    document.querySelectorAll('.gla-i18n-pane').forEach(function(pane){
+                      var paneLang=(pane.getAttribute('data-lang')||'').toLowerCase();
+                      pane.hidden=paneLang.indexOf(norm)!==0;
+                    });
+                  }
+                  apply(lang);
+                  window.glaLang={
+                    STORAGE_KEY:key,
+                    getStored:function(){return lang;},
+                    getNorm:function(){return normalize(document.documentElement.getAttribute('data-gla-lang'));},
+                    getWidgetLang:function(){return this.getNorm();},
+                    applyLang:apply
+                  };
+                  if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',function(){apply(lang);});}
+                })();
+                </script>
+            """.trimIndent()
+            val html = "<html lang=\"${if (language == "en") "en" else "pt-BR"}\" data-gla-lang=\"$language\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$runtimeScript$css</head><body>$fallbackWarning${page.html}</body></html>"
             webView.loadDataWithBaseURL(page.baseUrl, html, "text/html", "UTF-8", null)
         }
     )

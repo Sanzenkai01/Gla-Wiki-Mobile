@@ -30,3 +30,11 @@ formulário do MediaWiki sem o contexto esperado pelo carregador da página,
 exibindo o erro técnico `No value for parse`. A busca do aplicativo agora usa
 `action=query&list=search` e abre um resultado somente após o toque. Quando o
 dispositivo está offline, o índice local do pacote sincronizado é pesquisado.
+
+## Idioma
+
+A causa do inglês incompleto era que o app trocava apenas o estado local e a
+preferência `glaLang`, sem carregar o runtime de idioma da Wiki. Os widgets
+consultam `window.glaLang.getWidgetLang()` e o menu lateral vem de
+`MediaWiki:Sidebar` em português. O app agora fornece o objeto `glaLang`,
+reaplica os panes, localiza os grupos/itens do menu e separa o cache por idioma.

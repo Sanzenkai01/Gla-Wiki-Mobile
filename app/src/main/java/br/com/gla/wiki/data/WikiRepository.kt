@@ -58,19 +58,21 @@ class WikiRepository(context: Context) {
     private val cacheDir = context.cacheDir.resolve("wiki").apply { mkdirs() }
     private val bundleDir = context.filesDir.resolve("wiki-data")
 
-    suspend fun getMainPage(): WikiPage = parsePage("Página principal")
+    suspend fun getMainPage(language: String = "pt"): WikiPage = parsePage("Página principal", language)
 
-    suspend fun parsePage(title: String): WikiPage = withContext(Dispatchers.IO) {
+    suspend fun parsePage(title: String, language: String = "pt"): WikiPage = withContext(Dispatchers.IO) {
         val bundlePage = readBundlePage(title)
         if (bundlePage != null) return@withContext bundlePage
-        val url = "https://wiki.gla.com.br/api.php?action=parse&page=${Uri.encode(title)}&prop=text&format=json"
+        val cachedPage = readCachedPage(title, language)
+        if (cachedPage != null) return@withContext cachedPage
+        val url = "https://wiki.gla.com.br/api.php?action=parse&page=${Uri.encode(title)}&prop=text&uselang=$language&format=json"
         val json = getJson(url)
         if (json.has("error")) {
             throw IllegalStateException("Página indisponível")
         }
         val parse = json.getJSONObject("parse")
         val html = parse.getJSONObject("text").getString("*")
-        cachePage(title, html)
+        cachePage(title, language, html)
         WikiPage(parse.getString("title"), html)
     }
 
@@ -135,7 +137,7 @@ class WikiRepository(context: Context) {
         }
     }
 
-    suspend fun sidebar(): List<SidebarGroup> = withContext(Dispatchers.IO) {
+    suspend fun sidebar(language: String = "pt"): List<SidebarGroup> = withContext(Dispatchers.IO) {
         try {
             val url = "https://wiki.gla.com.br/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=MediaWiki%3ASidebar&format=json"
             val json = getJson(url)
@@ -147,13 +149,13 @@ class WikiRepository(context: Context) {
                 .getJSONObject("slots")
                 .getJSONObject("main")
                 .getString("*")
-            parseSidebar(content)
+            parseSidebar(content, language)
         } catch (_: Exception) {
-            readBundleSidebar()
+            readBundleSidebar(language)
         }
     }
 
-    private fun readBundleSidebar(): List<SidebarGroup> {
+    private fun readBundleSidebar(language: String): List<SidebarGroup> {
         val file = bundleDir.resolve("sidebar.json")
         if (!file.exists()) return emptyList()
         val root = JSONObject(file.readText())
@@ -162,15 +164,57 @@ class WikiRepository(context: Context) {
             val group = groups.getJSONObject(index)
             val items = group.optJSONArray("items") ?: org.json.JSONArray()
             SidebarGroup(
-                title = group.getString("title"),
+                title = if (language == "en") {
+                    EnglishSidebarTitle(group.getString("title"))
+                } else {
+                    group.getString("title")
+                },
                 items = (0 until items.length()).map { itemIndex ->
                     val item = items.getJSONObject(itemIndex)
-                    SidebarItem(item.getString("label"), item.getString("target"))
+                    SidebarItem(
+                        if (language == "en") EnglishSidebarLabel(item.getString("label")) else item.getString("label"),
+                        item.getString("target"),
+                    )
                 },
             )
         }
     }
 
+    private fun EnglishSidebarTitle(title: String): String =
+            mapOf(
+                "Gameplay" to "Gameplay",
+                "Sistemas" to "Systems",
+                "Utilidades" to "Utilities",
+                "Conteúdo" to "Content",
+                "Conta e suporte" to "Account and support",
+                "Comunidade" to "Community",
+            )[title] ?: title
+
+    private fun EnglishSidebarLabel(label: String): String =
+            mapOf(
+                "Personagens" to "Characters",
+                "Missões" to "Quests",
+                "Itens" to "Items",
+                "Baús" to "Chests",
+                "Melhoria de Equipamentos" to "Enhance Equipment",
+                "Torneios" to "Tournaments",
+                "Aliança" to "Alliance",
+                "Indicação" to "Referrals",
+                "Proezas" to "Feats",
+                "Conquistas" to "Achievements",
+                "Respostas Foxy Quiz" to "Foxy Quiz Answers",
+                "Calculadora de EXP" to "EXP Potion Calculator",
+                "Lista de Wanted Pirates" to "Wanted Pirates List",
+                "Pacientes da Kureha" to "Kureha Patients",
+                "Eventos Globais" to "Global Events",
+                "Tumbas" to "Noland Tales",
+                "Corrida Colosseum" to "Colosseum Race",
+                "Abrir ticket" to "Open ticket",
+                "Autorização de Máquina" to "Machine Authorization",
+                "Problemas de Conexão" to "Connection Issues",
+                "Doações" to "Donations",
+                "Criadores de Conteúdo" to "Content Creators",
+            )[label] ?: label
 
     suspend fun categoryMembers(
         category: String,
@@ -230,9 +274,15 @@ class WikiRepository(context: Context) {
         }
     }
 
-    private fun cachePage(title: String, html: String) {
-        val file = cacheDir.resolve(title.hashCode().toString())
+    private fun cachePage(title: String, language: String, html: String) {
+        val file = cacheDir.resolve("${language}-${title.hashCode()}")
         file.writeText(html)
+    }
+
+    private fun readCachedPage(title: String, language: String): WikiPage? {
+        val file = cacheDir.resolve("${language}-${title.hashCode()}")
+        if (!file.exists()) return null
+        return WikiPage(title, file.readText())
     }
 
     private fun readBundlePage(title: String): WikiPage? {
