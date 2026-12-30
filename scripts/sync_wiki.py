@@ -140,8 +140,10 @@ def build_package(state, output):
 
     background_url = "https://wiki.gla.com.br/images/c/c5/GLA_Background.png"
     decoration_url = "https://wiki.gla.com.br/images/0/03/Vivi_Natal_Santa_Urouge.webp"
+    sprite_url = "https://wiki.gla.com.br/images/e/ec/Neve_Natal_Enfeites.png"
     download_asset(background_url, build_dir / "assets" / "background.png")
     download_asset(decoration_url, build_dir / "assets" / "seasonal-decoration.webp")
+    download_asset(sprite_url, build_dir / "assets" / "seasonal-sprite.png")
 
     page_files = {}
     assets = {}
@@ -170,11 +172,13 @@ def build_package(state, output):
         "assets": {
             "background": "assets/background.png",
             "seasonal_decoration": "assets/seasonal-decoration.webp",
+            "seasonal_sprite": "assets/seasonal-sprite.png",
         },
         "seasonal": {
             "enabled": True,
             "snow": True,
             "decoration": "assets/seasonal-decoration.webp",
+            "sprite": "assets/seasonal-sprite.png",
         },
     }
     (build_dir / "manifest.json").write_text(

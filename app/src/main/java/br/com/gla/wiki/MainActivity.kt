@@ -13,6 +13,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +39,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,11 +51,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +75,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import br.com.gla.wiki.data.WikiPage
 import br.com.gla.wiki.data.WikiRepository
 import br.com.gla.wiki.data.SyncWorker
@@ -172,7 +183,8 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
     }
 
     MaterialTheme(
-        colorScheme = if (darkTheme) WikiTheme.Dark else WikiTheme.Light
+        colorScheme = if (darkTheme) WikiTheme.Dark else WikiTheme.Light,
+        typography = WikiTheme.Typography
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             WikiBackground(darkTheme, snowEnabled, context)
@@ -198,32 +210,40 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        darkTheme = !darkTheme
-                        prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
-                    }) {
-                        Icon(
-                            if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                            contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro"
-                        )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
+                    ) {
+                        IconButton(onClick = {
+                            darkTheme = !darkTheme
+                            prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+                        }) {
+                            Icon(
+                                if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro"
+                            )
+                        }
+                        IconButton(onClick = {
+                            snowEnabled = !snowEnabled
+                            prefs.edit().putBoolean("snow_enabled", snowEnabled).apply()
+                        }) {
+                            Icon(
+                                Icons.Filled.AcUnit,
+                                contentDescription = if (snowEnabled) "Desligar neve" else "Ligar neve",
+                                tint = if (snowEnabled) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = {
+                            language = if (language == "pt") "en" else "pt"
+                            prefs.edit().putString("language", language).apply()
+                        }) {
+                            Text(if (language == "pt") "🇧🇷 PT" else "🇺🇸 EN")
+                        }
                     }
-                    IconButton(onClick = {
-                        snowEnabled = !snowEnabled
-                        prefs.edit().putBoolean("snow_enabled", snowEnabled).apply()
-                    }) {
-                        Icon(
-                            Icons.Filled.AcUnit,
-                            contentDescription = if (snowEnabled) "Desligar neve" else "Ligar neve",
-                            tint = if (snowEnabled) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(onClick = {
-                        language = if (language == "pt") "en" else "pt"
-                        prefs.edit().putString("language", language).apply()
-                    }) { Text(language.uppercase()) }
-                    TextButton(onClick = { nav.navigate(AppDestination.About.route) }) {
-                        Text(if (language == "pt") "Sobre" else "About")
+                    IconButton(onClick = { nav.navigate(AppDestination.About.route) }) {
+                        Icon(Icons.Filled.Info, contentDescription = if (language == "pt") "Sobre" else "About")
                     }
                     if (selectedPage != null) {
                         IconButton(onClick = {
@@ -256,7 +276,14 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.84f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                                RoundedCornerShape(18.dp)
+                            )
                 ) {
         if (selectedPage != null) {
             ArticleScreen(
@@ -349,11 +376,18 @@ private fun BottomNav(nav: NavHostController, language: String) {
         AppDestination.Favorites to (if (language == "pt") "Favoritos" else "Favorites"),
         AppDestination.History to (if (language == "pt") "Histórico" else "History")
     )
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
+    val backStackEntry by nav.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
         items.forEach { (destination, label) ->
             NavigationBarItem(
-                selected = false,
+                selected = currentRoute == destination.route,
                 onClick = { nav.navigate(destination.route) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primary
+                ),
                 icon = {
                     Icon(
                         when (destination) {
@@ -443,15 +477,30 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
             val border = if (darkTheme) "#3A3F45" else "#AEBBC6"
             val css = """
                 <style>
-                html,body{background:$pageBg;color:$pageText}
-                body{margin:12px;font-family:Roboto,Arial,sans-serif;font-size:16px;line-height:1.55}
+                html,body{background:transparent!important;color:$pageText}
+                body{margin:12px;font-family:'Noto Sans','Segoe UI',sans-serif;font-size:15px;line-height:1.7}
                 img{max-width:100%!important;height:auto!important}
                 table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;background:$panel}
                 th,td{border:1px solid $border;padding:6px}
                 a{color:$link} h1,h2,h3,h4,h5,h6{color:$heading}
                 .infobox{max-width:100%!important}
-                .gla-explore__link{position:relative;display:block!important}
-                .gla-explore__link>span:last-child{position:absolute;left:0;right:0;bottom:0;padding:7px 8px;background:#1b2430;color:#fff!important;font-weight:700}
+                .gla-home-v4{background:transparent!important;color:$pageText!important;font-family:'Noto Sans','Segoe UI',sans-serif!important}
+                .gla-home-v4 :is(h1,h2,h3,.gla-sec__title){color:$heading!important}
+                .gla-home-v4 a,.gla-home-v4 a:visited{color:$link!important}
+                .gla-home-v4 .gla-sec__title{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700;border:0}
+                .gla-home-v4 .gla-sec__title::after{content:'';height:1px;flex:1;background:$border}
+                .gla-home-v4 .gla-shortcuts{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px!important;width:100%!important}
+                .gla-home-v4 .gla-shortcuts a{display:flex!important;align-items:center!important;justify-content:flex-start!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important}
+                .gla-home-v4 .gla-shortcuts i,.gla-home-v4 .gla-shortcut__support-icon{color:$link!important}
+                .gla-home-v4 .gla-shortcuts i::before{display:inline-block;width:18px;text-align:center}
+                .gla-home-v4 .gla-search form{height:52px!important;border:1px solid $border!important;border-radius:14px!important;background:$panel!important}
+                .gla-home-v4 .gla-search input[type=search]{color:$pageText!important;background:transparent!important}
+                .gla-home-v4 .gla-search input[type=search]::placeholder{color:$pageText!important;opacity:.65}
+                .gla-home-v4 .gla-search__icon{color:$link!important}
+                .gla-home-v4 .gla-explore{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px!important}
+                .gla-home-v4 .gla-explore__link{display:block!important;position:relative!important;padding:0!important;background:transparent!important}
+                .gla-home-v4 .gla-pg-card{display:block!important;width:100%!important;aspect-ratio:16/10!important;border-radius:10px!important;overflow:hidden!important;background:$panel!important}
+                .gla-home-v4 .gla-explore__link>span:last-child{display:block!important;position:static!important;padding:8px 2px 0!important;background:transparent!important;color:$pageText!important;font-weight:600!important}
                 </style>
             """.trimIndent()
             val html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$css</head><body>${page.html}</body></html>"
@@ -492,6 +541,16 @@ private fun SearchScreen(repository: WikiRepository, language: String, onOpen: (
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null)
+            },
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+            ),
             label = { Text(if (language == "pt") "Buscar na wiki" else "Search the wiki") }
         )
         Button(onClick = {

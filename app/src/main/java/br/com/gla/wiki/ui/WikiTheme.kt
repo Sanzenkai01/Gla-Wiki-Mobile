@@ -3,9 +3,40 @@ package br.com.gla.wiki.ui
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import br.com.gla.wiki.R
 
 object WikiTheme {
+    val FontFamily = FontFamily(
+        Font(R.font.noto_sans_regular, FontWeight.Normal),
+        Font(R.font.noto_sans_semibold, FontWeight.SemiBold),
+        Font(R.font.noto_sans_bold, FontWeight.Bold)
+    )
+
+    val Typography = Typography(
+        displayLarge = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.Bold, fontSize = 57.sp),
+        displayMedium = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.Bold, fontSize = 45.sp),
+        displaySmall = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.Bold, fontSize = 36.sp),
+        headlineLarge = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 32.sp),
+        headlineMedium = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 28.sp),
+        headlineSmall = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 24.sp),
+        titleLarge = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp),
+        titleMedium = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
+        titleSmall = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+        bodyLarge = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp),
+        bodyMedium = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp),
+        bodySmall = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp),
+        labelLarge = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+        labelMedium = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+        labelSmall = TextStyle(fontFamily = FontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+    )
+
     val Dark: ColorScheme = darkColorScheme(
         primary = Color(0xFF86B0D8),
         onPrimary = Color(0xFF17191C),

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -26,11 +25,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.gla.wiki.R
 import java.io.File
 import kotlin.random.Random
@@ -71,6 +72,12 @@ fun WikiBackground(
     val decorationBitmap = remember(decorationFile?.path) {
         decorationFile?.let { BitmapFactory.decodeFile(it.absolutePath) }
     }
+    val spriteFile = remember(bundleRoot.path) {
+        bundleRoot.resolve("assets/seasonal-sprite.png").takeIf(File::exists)
+    }
+    val spriteBitmap = remember(spriteFile?.path) {
+        spriteFile?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    }
 
     Box(modifier.fillMaxSize()) {
         if (backgroundBitmap != null) {
@@ -88,25 +95,15 @@ fun WikiBackground(
                 contentScale = ContentScale.Crop
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(0.dp)
-                .then(
-                    Modifier
-                        .fillMaxSize()
-                )
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            if (darkTheme) Color(0xA817191C) else Color(0x99C4CED8),
-                            if (darkTheme) Color(0xCC17191C) else Color(0xCCC4CED8)
-                        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        if (darkTheme) Color(0x6817191C) else Color(0x66C4CED8),
+                        if (darkTheme) Color(0x9917191C) else Color(0x99C4CED8)
                     )
                 )
-            }
+            )
         }
         decorationBitmap?.let {
             Image(
@@ -122,6 +119,34 @@ fun WikiBackground(
         }
         if (snowEnabled && foreground) {
             WikiSnow()
+            spriteBitmap?.let { sprite ->
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val image = sprite.asImageBitmap()
+                    val unit = 64
+                    val destinations = listOf(
+                        Triple(12f, 8f, 0),
+                        Triple(size.width - 92f, 18f, 1),
+                        Triple(size.width - 48f, 78f, 3)
+                    )
+                    destinations.forEach { (x, y, row) ->
+                        val sourceY = row * 76
+                        drawImage(
+                            image = image,
+                            srcOffset = IntOffset(0, sourceY),
+                            srcSize = IntSize(unit, minOf(unit, sprite.height - sourceY)),
+                            dstOffset = IntOffset(x.toInt(), y.toInt()),
+                            dstSize = IntSize(unit, unit)
+                        )
+                    }
+                    drawImage(
+                        image = image,
+                        srcOffset = IntOffset(0, 532),
+                        srcSize = IntSize(unit, minOf(unit, sprite.height - 532)),
+                        dstOffset = IntOffset((size.width * 0.12f).toInt(), 0),
+                        dstSize = IntSize(76, 76)
+                    )
+                }
+            }
         }
     }
 }
@@ -145,8 +170,9 @@ private fun WikiSnow() {
         }
     }
     Canvas(modifier = Modifier.fillMaxSize()) {
+        val snowArea = minOf(size.height, 160f)
         flakes.forEachIndexed { index, (x, startY, radius) ->
-            val y = ((startY + fall + index * 0.031f) % 1f) * size.height
+            val y = ((startY + fall + index * 0.031f) % 1f) * snowArea
             val drift = (index % 5 - 2) * 7f
             drawCircle(
                 color = Color.White.copy(alpha = 0.45f),
