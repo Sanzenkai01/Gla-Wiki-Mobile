@@ -18,6 +18,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Permitir execução do Gradle Wrapper
+        run: chmod +x gradlew
       - name: Decodificar keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
