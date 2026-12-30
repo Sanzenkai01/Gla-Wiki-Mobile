@@ -7,10 +7,12 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
 
 data class WikiPage(
     val title: String,
-    val html: String
+    val html: String,
+    val baseUrl: String = "https://wiki.gla.com.br/"
 )
 
 class WikiRepository(context: Context) {
@@ -18,10 +20,13 @@ class WikiRepository(context: Context) {
         .retryOnConnectionFailure(false)
         .build()
     private val cacheDir = context.cacheDir.resolve("wiki").apply { mkdirs() }
+    private val bundleDir = context.filesDir.resolve("wiki-data")
 
     suspend fun getMainPage(): WikiPage = parsePage("Página principal")
 
     suspend fun parsePage(title: String): WikiPage = withContext(Dispatchers.IO) {
+        val bundlePage = readBundlePage(title)
+        if (bundlePage != null) return@withContext bundlePage
         val url = "https://wiki.gla.com.br/api.php?action=parse&page=${Uri.encode(title)}&prop=text&format=json"
         val json = getJson(url)
         val parse = json.getJSONObject("parse")
@@ -53,6 +58,14 @@ class WikiRepository(context: Context) {
         json.getJSONObject("query").getJSONArray("categorymembers").let { items ->
             (0 until items.length()).map { items.getJSONObject(it).getString("title") }
         }
+
+        suspend fun bundleTitles(): List<String> = withContext(Dispatchers.IO) {
+            val manifestFile = bundleDir.resolve("manifest.json")
+            if (!manifestFile.exists()) return@withContext emptyList()
+            val manifest = JSONObject(manifestFile.readText())
+            val pages = manifest.optJSONObject("pages") ?: return@withContext emptyList()
+            pages.keys().asSequence().toList()
+        }
     }
 
     private fun getJson(url: String): JSONObject {
@@ -69,5 +82,15 @@ class WikiRepository(context: Context) {
     private fun cachePage(title: String, html: String) {
         val file = cacheDir.resolve(title.hashCode().toString())
         file.writeText(html)
+    }
+
+    private fun readBundlePage(title: String): WikiPage? {
+        val manifestFile = bundleDir.resolve("manifest.json")
+        if (!manifestFile.exists()) return null
+        val manifest = JSONObject(manifestFile.readText())
+        val pageName = manifest.optJSONObject("pages")?.optString(title) ?: return null
+        val pageFile = bundleDir.resolve("pages").resolve(pageName)
+        val html = pageFile.takeIf(File::exists)?.readText() ?: return null
+        return WikiPage(title, html, "file://${bundleDir.path}/")
     }
 }

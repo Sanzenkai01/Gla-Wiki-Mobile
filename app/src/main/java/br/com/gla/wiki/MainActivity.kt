@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -60,14 +61,38 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import br.com.gla.wiki.data.WikiPage
 import br.com.gla.wiki.data.WikiRepository
+import br.com.gla.wiki.data.SyncWorker
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        scheduleWikiSync()
         setContent {
             MaterialTheme {
                 WikiApp(applicationContext)
+            }
+
+            private fun MainActivity.scheduleWikiSync() {
+                WorkManager.getInstance(this).enqueueUniqueWork(
+                    "wiki-data-sync-now",
+                    androidx.work.ExistingWorkPolicy.REPLACE,
+                    OneTimeWorkRequestBuilder<SyncWorker>().build()
+                )
+                val work = PeriodicWorkRequestBuilder<SyncWorker>(12, TimeUnit.HOURS)
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+                    .build()
+                WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                    "wiki-data-sync",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    work
+                )
             }
         }
     }
@@ -90,6 +115,9 @@ private fun WikiApp(context: Context) {
     val prefs = remember { context.getSharedPreferences("wiki_gla", Context.MODE_PRIVATE) }
     var language by remember { mutableStateOf(prefs.getString("language", "pt") ?: "pt") }
     var selectedPage by remember { mutableStateOf<String?>(null) }
+    var favoriteTitles by remember {
+        mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet().orEmpty())
+    }
     val title = if (language == "pt") "Wiki GLA" else "GLA Wiki"
 
     Scaffold(
@@ -117,6 +145,26 @@ private fun WikiApp(context: Context) {
                     TextButton(onClick = { nav.navigate(AppDestination.About.route) }) {
                         Text(if (language == "pt") "Sobre" else "About")
                     }
+                    if (selectedPage != null) {
+                        IconButton(onClick = {
+                            val updated = if (selectedPage in favoriteTitles) {
+                                favoriteTitles - selectedPage!!
+                            } else {
+                                favoriteTitles + selectedPage!!
+                            }
+                            favoriteTitles = updated
+                            prefs.edit().putStringSet("favorites", updated).apply()
+                        }) {
+                            Icon(
+                                Icons.Filled.Star,
+                                contentDescription = "Favorito",
+                                tint = if (selectedPage in favoriteTitles)
+                                    MaterialTheme.colorScheme.primary
+                                else
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             )
         },
@@ -128,6 +176,7 @@ private fun WikiApp(context: Context) {
             ArticleScreen(
                 title = selectedPage!!,
                 repository = repository,
+                context = context,
                 modifier = Modifier.padding(padding),
                 onOpen = { selectedPage = it }
             )
@@ -138,7 +187,7 @@ private fun WikiApp(context: Context) {
                 modifier = Modifier.padding(padding)
             ) {
                 composable(AppDestination.Home.route) {
-                    ArticleScreen("Página principal", repository, Modifier.fillMaxSize()) {
+                    ArticleScreen("Página principal", repository, context, Modifier.fillMaxSize()) {
                         selectedPage = it
                     }
                 }
@@ -198,6 +247,7 @@ private fun BottomNav(nav: NavHostController, language: String) {
 private fun ArticleScreen(
     title: String,
     repository: WikiRepository,
+    context: Context,
     modifier: Modifier = Modifier,
     onOpen: (String) -> Unit
 ) {
@@ -206,6 +256,9 @@ private fun ArticleScreen(
     LaunchedEffect(title) {
         try {
             page = repository.parsePage(title)
+            val prefs = context.getSharedPreferences("wiki_gla", Context.MODE_PRIVATE)
+            val history = prefs.getStringSet("history", emptySet())?.toMutableSet().orEmpty()
+            prefs.edit().putStringSet("history", (history + title).take(50).toSet()).apply()
         } catch (e: Exception) {
             error = e.message
         }
@@ -262,7 +315,7 @@ private fun WikiWebView(page: WikiPage, onOpen: (String) -> Unit) {
                 </style>
             """.trimIndent()
             val html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$css</head><body>${page.html}</body></html>"
-            webView.loadDataWithBaseURL("https://wiki.gla.com.br/", html, "text/html", "UTF-8", null)
+            webView.loadDataWithBaseURL(page.baseUrl, html, "text/html", "UTF-8", null)
         }
     )
 }

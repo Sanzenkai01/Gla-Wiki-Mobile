@@ -1,0 +1,49 @@
+name: Sincronizar dados da Wiki GLA
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Preparar branch de dados
+        shell: bash
+        run: |
+          if git show-ref --verify --quiet refs/remotes/origin/wiki-data; then
+            git worktree add data origin/wiki-data
+          else
+            git worktree add -b wiki-data data
+          fi
+
+      - name: Sincronizar pela API pública
+        run: |
+          python scripts/sync_wiki.py \
+            --state data/state.json \
+            --output data
+
+      - name: Publicar pacote versionado
+        working-directory: data
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nenhuma alteração."
+            exit 0
+          fi
+          git commit -m "sync: atualizar dados públicos da Wiki GLA"
+          git push origin HEAD:wiki-data
