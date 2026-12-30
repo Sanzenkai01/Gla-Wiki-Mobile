@@ -29,6 +29,9 @@ class WikiRepository(context: Context) {
         if (bundlePage != null) return@withContext bundlePage
         val url = "https://wiki.gla.com.br/api.php?action=parse&page=${Uri.encode(title)}&prop=text&format=json"
         val json = getJson(url)
+        if (json.has("error")) {
+            throw IllegalStateException("Página indisponível")
+        }
         val parse = json.getJSONObject("parse")
         val html = parse.getJSONObject("text").getString("*")
         cachePage(title, html)
@@ -37,10 +40,13 @@ class WikiRepository(context: Context) {
 
     suspend fun search(query: String): List<String> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
-        val url = "https://wiki.gla.com.br/api.php?action=query&list=search&srsearch=${Uri.encode(query)}&srlimit=30&format=json"
-        val json = getJson(url)
-        json.getJSONObject("query").getJSONArray("search").let { items ->
+        try {
+            val url = "https://wiki.gla.com.br/api.php?action=query&list=search&srsearch=${Uri.encode(query)}&srlimit=30&format=json"
+            val json = getJson(url)
+            val items = json.getJSONObject("query").getJSONArray("search")
             (0 until items.length()).map { items.getJSONObject(it).getString("title") }
+        } catch (_: Exception) {
+            filterLocalTitles(bundleTitles(), query)
         }
     }
 

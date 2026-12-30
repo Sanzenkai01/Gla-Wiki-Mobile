@@ -22,3 +22,11 @@ O app agora:
 - oculta o outro idioma antes da execução dos widgets;
 - mantém os scripts inline e os dados JSON no HTML sincronizado;
 - usa os fontes de ícones da Wiki para os atalhos.
+
+## Busca
+
+Ao habilitar JavaScript, a caixa de busca interna da página inicial submetia o
+formulário do MediaWiki sem o contexto esperado pelo carregador da página,
+exibindo o erro técnico `No value for parse`. A busca do aplicativo agora usa
+`action=query&list=search` e abre um resultado somente após o toque. Quando o
+dispositivo está offline, o índice local do pacote sincronizado é pesquisado.

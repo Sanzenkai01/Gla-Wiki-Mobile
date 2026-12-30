@@ -13,6 +13,7 @@ import android.webkit.WebViewClient
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
@@ -21,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -58,6 +62,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +85,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -89,6 +98,8 @@ import br.com.gla.wiki.data.WikiRepository
 import br.com.gla.wiki.data.SyncWorker
 import br.com.gla.wiki.ui.WikiBackground
 import br.com.gla.wiki.ui.WikiTheme
+import br.com.gla.wiki.navigation.popArticle
+import br.com.gla.wiki.navigation.pushArticle
 import br.com.gla.wiki.ui.opening.OpeningAnimation
 import br.com.gla.wiki.ui.opening.shouldShowOpeningAnimation
 import br.com.gla.wiki.ui.settings.SettingsViewModel
@@ -231,11 +242,16 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
     var language by remember { mutableStateOf(prefs.getString("language", "pt") ?: "pt") }
     var darkTheme by remember { mutableStateOf(prefs.getString("theme", "dark") != "light") }
     var snowEnabled by remember { mutableStateOf(prefs.getBoolean("snow_enabled", true)) }
-    var selectedPage by remember { mutableStateOf<String?>(null) }
+    var pageStack by remember { mutableStateOf<List<String>>(emptyList()) }
+    val selectedPage = pageStack.lastOrNull()
+    BackHandler(enabled = pageStack.isNotEmpty()) {
+        pageStack = popArticle(pageStack)
+    }
+    var menuExpanded by remember { mutableStateOf(false) }
     var favoriteTitles by remember {
         mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet().orEmpty())
     }
-    val title = if (language == "pt") "Wiki GLA" else "GLA Wiki"
+    val title = selectedPage ?: if (language == "pt") "Wiki GLA" else "GLA Wiki"
 
     LaunchedEffect(darkTheme) {
         activity?.enableEdgeToEdge(
@@ -274,7 +290,7 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                 },
                 navigationIcon = {
                     if (selectedPage != null) {
-                        IconButton(onClick = { selectedPage = null }) {
+                        IconButton(onClick = { pageStack = popArticle(pageStack) }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
                         }
                     } else {
@@ -286,42 +302,43 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                     }
                 },
                 actions = {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
-                    ) {
-                        IconButton(onClick = {
-                            darkTheme = !darkTheme
-                            prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
-                        }) {
-                            Icon(
-                                if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro"
-                            )
+                    if (selectedPage == null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
+                        ) {
+                            IconButton(onClick = {
+                                darkTheme = !darkTheme
+                                prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+                            }) {
+                                Icon(
+                                    if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                    contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro"
+                                )
+                            }
+                            IconButton(onClick = {
+                                snowEnabled = !snowEnabled
+                                prefs.edit().putBoolean("snow_enabled", snowEnabled).apply()
+                            }) {
+                                Icon(
+                                    Icons.Filled.AcUnit,
+                                    contentDescription = if (snowEnabled) "Desligar neve" else "Ligar neve",
+                                    tint = if (snowEnabled) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = {
+                                language = if (language == "pt") "en" else "pt"
+                                prefs.edit().putString("language", language).apply()
+                            }) {
+                                Text(if (language == "pt") "🇧🇷 PT" else "🇺🇸 EN")
+                            }
                         }
-                        IconButton(onClick = {
-                            snowEnabled = !snowEnabled
-                            prefs.edit().putBoolean("snow_enabled", snowEnabled).apply()
-                        }) {
-                            Icon(
-                                Icons.Filled.AcUnit,
-                                contentDescription = if (snowEnabled) "Desligar neve" else "Ligar neve",
-                                tint = if (snowEnabled) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        IconButton(onClick = { nav.navigate(AppDestination.About.route) }) {
+                            Icon(Icons.Filled.Info, contentDescription = if (language == "pt") "Sobre" else "About")
                         }
-                        TextButton(onClick = {
-                            language = if (language == "pt") "en" else "pt"
-                            prefs.edit().putString("language", language).apply()
-                        }) {
-                            Text(if (language == "pt") "🇧🇷 PT" else "🇺🇸 EN")
-                        }
-                    }
-                    IconButton(onClick = { nav.navigate(AppDestination.About.route) }) {
-                        Icon(Icons.Filled.Info, contentDescription = if (language == "pt") "Sobre" else "About")
-                    }
-                    if (selectedPage != null) {
+                    } else {
                         IconButton(onClick = {
                             val updated = if (selectedPage in favoriteTitles) {
                                 favoriteTitles - selectedPage!!
@@ -339,6 +356,45 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                                 else
                                     MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Mais opções")
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(if (darkTheme) "Tema claro" else "Tema escuro") },
+                                    onClick = {
+                                        darkTheme = !darkTheme
+                                        prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+                                        menuExpanded = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (snowEnabled) "Desligar neve" else "Ligar neve") },
+                                    onClick = {
+                                        snowEnabled = !snowEnabled
+                                        prefs.edit().putBoolean("snow_enabled", snowEnabled).apply()
+                                        menuExpanded = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (language == "pt") "English" else "Português") },
+                                    onClick = {
+                                        language = if (language == "pt") "en" else "pt"
+                                        prefs.edit().putString("language", language).apply()
+                                        menuExpanded = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (language == "pt") "Sobre" else "About") },
+                                    onClick = {
+                                        pageStack = popArticle(pageStack)
+                                        nav.navigate(AppDestination.About.route)
+                                        menuExpanded = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -361,15 +417,24 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                                 RoundedCornerShape(18.dp)
                             )
                 ) {
-        if (selectedPage != null) {
-            ArticleScreen(
-                title = selectedPage!!,
-                repository = repository,
-                context = context,
-                darkTheme = darkTheme,
-                modifier = Modifier.fillMaxSize(),
-                onOpen = { selectedPage = it }
-            )
+        if (pageStack.isNotEmpty()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                pageStack.forEachIndexed { index, pageTitle ->
+                    val active = index == pageStack.lastIndex
+                    ArticleScreen(
+                        title = pageTitle,
+                        repository = repository,
+                        context = context,
+                        darkTheme = darkTheme,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = if (active) 1f else 0f }
+                            .zIndex(index.toFloat()),
+                        onOpen = { pageStack = pushArticle(pageStack, it) },
+                        active = active,
+                    )
+                }
+            }
         } else {
             NavHost(
                 navController = nav,
@@ -377,21 +442,33 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                 modifier = Modifier.fillMaxSize()
             ) {
                 composable(AppDestination.Home.route) {
-                    ArticleScreen("Página principal", repository, context, darkTheme, Modifier.fillMaxSize()) {
-                        selectedPage = it
-                    }
+                    HomeScreen(
+                        repository = repository,
+                        context = context,
+                        language = language,
+                        darkTheme = darkTheme,
+                        onOpen = { pageStack = pushArticle(pageStack, it) },
+                    )
                 }
                 composable(AppDestination.Categories.route) {
-                    CategoriesScreen(repository, language) { selectedPage = it }
+                    CategoriesScreen(repository, language) {
+                        pageStack = pushArticle(pageStack, it)
+                    }
                 }
                 composable(AppDestination.Favorites.route) {
-                    SavedScreen(context, "favorites", language) { selectedPage = it }
+                    SavedScreen(context, "favorites", language) {
+                        pageStack = pushArticle(pageStack, it)
+                    }
                 }
                 composable(AppDestination.History.route) {
-                    SavedScreen(context, "history", language) { selectedPage = it }
+                    SavedScreen(context, "history", language) {
+                        pageStack = pushArticle(pageStack, it)
+                    }
                 }
                 composable(AppDestination.Search.route) {
-                    SearchScreen(repository, language) { selectedPage = it }
+                    SearchScreen(repository, language) {
+                        pageStack = pushArticle(pageStack, it)
+                    }
                 }
                 composable(AppDestination.About.route) {
                     AboutScreen(language)
@@ -450,6 +527,7 @@ private fun ArticleScreen(
     context: Context,
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
     onOpen: (String) -> Unit
 ) {
     var page by remember(title) { mutableStateOf<WikiPage?>(null) }
@@ -564,6 +642,7 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
                 .gla-home-v4 .gla-shortcut__support-icon{display:block!important;width:18px!important;height:18px!important;background:$link!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='m5.64 5.64 3.18 3.18m6.36 6.36 3.18 3.18m0-12.72-3.18 3.18m-6.36 6.36-3.18 3.18'/%3E%3C/svg%3E") center/contain no-repeat!important}
                 .gla-home-v4 .gla-shortcuts a{overflow:visible!important}
                 .gla-home-v4 .gla-search form{height:52px!important;border:1px solid $border!important;border-radius:14px!important;background:$panel!important}
+                .gla-home-v4 .gla-search{display:none!important}
                 .gla-home-v4 .gla-search input[type=search]{color:$pageText!important;background:transparent!important}
                 .gla-home-v4 .gla-search input[type=search]::placeholder{color:$pageText!important;opacity:.65}
                 .gla-home-v4 .gla-search__icon{display:flex!important;align-items:center!important;justify-content:center!important;color:$link!important}
@@ -607,10 +686,113 @@ private fun CategoriesScreen(repository: WikiRepository, language: String, onOpe
 }
 
 @Composable
+private fun HomeScreen(
+    repository: WikiRepository,
+    context: Context,
+    language: String,
+    darkTheme: Boolean,
+    onOpen: (String) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun runSearch() {
+        if (query.isBlank()) return
+        loading = true
+        error = false
+        searched = true
+        scope.launch {
+            try {
+                results = repository.search(query)
+            } catch (_: Exception) {
+                results = emptyList()
+                error = true
+            } finally {
+                loading = false
+            }
+        }
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = {
+                query = it
+                searched = false
+                error = false
+                results = emptyList()
+            },
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            ),
+            label = { Text(if (language == "pt") "Buscar na wiki" else "Search the wiki") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+        )
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.padding(12.dp))
+        } else if (error) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Não foi possível buscar agora.")
+                Button(onClick = ::runSearch) { Text("Tentar novamente") }
+            }
+        } else if (searched && results.isEmpty()) {
+            Text("Nada encontrado", modifier = Modifier.padding(12.dp))
+        } else if (results.isNotEmpty()) {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(results) { title ->
+                    Card(
+                        onClick = { onOpen(title) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) { Text(title, modifier = Modifier.padding(16.dp)) }
+                }
+            }
+        } else {
+            ArticleScreen(
+                title = "Página principal",
+                repository = repository,
+                context = context,
+                darkTheme = darkTheme,
+                modifier = Modifier.weight(1f),
+                onOpen = onOpen,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SearchScreen(repository: WikiRepository, language: String, onOpen: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    fun runSearch() {
+        if (query.isBlank()) return
+        loading = true
+        error = false
+        searched = true
+        scope.launch {
+            try {
+                results = repository.search(query)
+            } catch (_: Exception) {
+                results = emptyList()
+                error = true
+            } finally {
+                loading = false
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = query,
@@ -626,17 +808,27 @@ private fun SearchScreen(repository: WikiRepository, language: String, onOpen: (
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                 unfocusedBorderColor = MaterialTheme.colorScheme.outline
             ),
-            label = { Text(if (language == "pt") "Buscar na wiki" else "Search the wiki") }
+            label = { Text(if (language == "pt") "Buscar na wiki" else "Search the wiki") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { runSearch() }),
         )
-        Button(onClick = {
-            scope.launch {
-                results = repository.search(query)
+        Button(onClick = ::runSearch) { Text(if (language == "pt") "Buscar" else "Search") }
+        if (loading) {
+            CircularProgressIndicator()
+        } else if (error) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (language == "pt") "Não foi possível buscar agora." else "The search could not be completed.")
+                Button(onClick = ::runSearch) { Text(if (language == "pt") "Tentar novamente" else "Try again") }
             }
-        }) { Text(if (language == "pt") "Buscar" else "Search") }
-        LazyColumn {
-            items(results) { title ->
-                Card(onClick = { onOpen(title) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text(title, modifier = Modifier.padding(16.dp))
+        } else if (searched && results.isEmpty()) {
+            Text(if (language == "pt") "Nada encontrado" else "No results")
+        } else {
+            LazyColumn {
+                items(results) { title ->
+                    Card(onClick = { onOpen(title) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(title, modifier = Modifier.padding(16.dp))
+                    }
                 }
             }
         }
