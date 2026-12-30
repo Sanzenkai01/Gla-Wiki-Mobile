@@ -121,6 +121,7 @@ import br.com.gla.wiki.data.WikiSearchResult
 import br.com.gla.wiki.data.CategoryMember
 import br.com.gla.wiki.data.SidebarGroup
 import br.com.gla.wiki.data.SidebarItem
+import br.com.gla.wiki.data.languageFallbackWarning
 import br.com.gla.wiki.data.SyncWorker
 import br.com.gla.wiki.ui.WikiBackground
 import br.com.gla.wiki.ui.WikiTheme
@@ -425,27 +426,6 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                 },
                 actions = {
                     if (selectedPage == null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
-                        ) {
-                            IconButton(onClick = {
-                                darkTheme = !darkTheme
-                                prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
-                            }) {
-                                Icon(
-                                    if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                    contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro"
-                                )
-                            }
-                            TextButton(onClick = {
-                                language = if (language == "pt") "en" else "pt"
-                                prefs.edit().putString("language", language).apply()
-                            }) {
-                                Text(if (language == "pt") "🇧🇷 PT" else "🇺🇸 EN")
-                            }
-                        }
                         IconButton(onClick = { nav.navigate(AppDestination.About.route) }) {
                             Icon(Icons.Filled.Info, contentDescription = if (language == "pt") "Sobre" else "About")
                         }
@@ -475,6 +455,12 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 DropdownMenuItem(
                                     text = { Text(if (darkTheme) "Tema claro" else "Tema escuro") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painterResource(if (darkTheme) R.drawable.ic_sun else R.drawable.ic_moon),
+                                            contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro",
+                                        )
+                                    },
                                     onClick = {
                                         darkTheme = !darkTheme
                                         prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
@@ -537,6 +523,7 @@ private fun WikiApp(context: Context, activity: ComponentActivity) {
                         repository = repository,
                         context = context,
                         darkTheme = darkTheme,
+                        language = language,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = if (active) 1f else 0f }
@@ -659,8 +646,12 @@ private fun SidebarDrawer(
                     modifier = Modifier.size(72.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onTheme) {
-                        Text(if (darkTheme) "Tema claro" else "Tema escuro", color = Color(0xFF86B0D8))
+                    IconButton(onClick = onTheme) {
+                        Icon(
+                            painterResource(if (darkTheme) R.drawable.ic_sun else R.drawable.ic_moon),
+                            contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro",
+                            tint = Color(0xFF86B0D8),
+                        )
                     }
                     TextButton(onClick = onLanguage) {
                         Text(if (language == "pt") "🇧🇷 PT" else "🇺🇸 EN", color = Color(0xFF86B0D8))
@@ -751,6 +742,7 @@ private fun ArticleScreen(
     repository: WikiRepository,
     context: Context,
     darkTheme: Boolean,
+    language: String,
     modifier: Modifier = Modifier,
     active: Boolean = true,
     onOpen: (String) -> Unit
@@ -777,7 +769,7 @@ private fun ArticleScreen(
         }
     }
     Box(modifier.fillMaxSize()) {
-        page?.let { WikiWebView(it, darkTheme, onOpen) }
+        page?.let { WikiWebView(it, darkTheme, language, onOpen) }
         if (page == null) {
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -793,7 +785,12 @@ private fun ArticleScreen(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> Unit) {
+private fun WikiWebView(
+    page: WikiPage,
+    darkTheme: Boolean,
+    language: String,
+    onOpen: (String) -> Unit,
+) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -870,11 +867,14 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
                 .gla-home-v4 .gla-explore__link{display:block!important;position:relative!important;padding:0!important;background:transparent!important}
                 .gla-home-v4 .gla-pg-card{display:block!important;width:100%!important;aspect-ratio:16/10!important;border-radius:10px!important;overflow:hidden!important;background:$panel!important}
                 .gla-home-v4 .gla-explore__link>span:last-child{display:block!important;position:static!important;padding:8px 2px 0!important;background:transparent!important;color:$pageText!important;font-weight:600!important}
+                .gla-language-fallback{margin:12px 0;padding:10px 12px;border:1px solid $border;border-radius:10px;background:$panel;color:$pageText;font-size:14px}
                 </style>
             """.trimIndent()
-            val language = webView.context.getSharedPreferences("wiki_gla", android.content.Context.MODE_PRIVATE)
-                .getString("language", "pt") ?: "pt"
-            val html = "<html lang=\"${if (language == "en") "en" else "pt-BR"}\" data-gla-lang=\"$language\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><script>try{localStorage.setItem('glaLang','$language');}catch(e){}</script>$css</head><body>${page.html}</body></html>"
+            val fallbackWarning = languageFallbackWarning(page.html, language)
+                .takeIf(String::isNotBlank)
+                ?.let { "<div class=\"gla-language-fallback\">$it</div>" }
+                .orEmpty()
+            val html = "<html lang=\"${if (language == "en") "en" else "pt-BR"}\" data-gla-lang=\"$language\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><script>try{localStorage.setItem('glaLang','$language');}catch(e){}</script>$css</head><body>$fallbackWarning${page.html}</body></html>"
             webView.loadDataWithBaseURL(page.baseUrl, html, "text/html", "UTF-8", null)
         }
     )
@@ -985,6 +985,7 @@ private fun HomeScreen(
                 repository = repository,
                 context = context,
                 darkTheme = darkTheme,
+                language = language,
                 modifier = Modifier.weight(1f),
                 onOpen = onOpen,
             )
