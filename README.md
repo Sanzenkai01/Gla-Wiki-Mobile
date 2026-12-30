@@ -1,30 +1,26 @@
 # Wiki GLA
 
-Aplicativo Android para consultar a [Wiki GLA](https://wiki.gla.com.br/) em português e inglês, feito com Kotlin, Jetpack Compose e Material 3.
+O aplicativo Wiki GLA ajuda você a consultar a [Wiki GLA](https://wiki.gla.com.br/) pelo celular, em português e inglês.
 
-## Baixar o aplicativo
+## Baixar
 
-[Baixar a versão oficial 1.0.8](https://github.com/Sanzenkai01/Gla-Wiki-Mobile/releases/latest/download/app-release.apk)
+[Baixar a versão 1.0.8](https://github.com/Sanzenkai01/Gla-Wiki-Mobile/releases/latest/download/app-release.apk)
 
-O APK oficial assinado está publicado como `app-release.apk`. Confirme o SHA-256 disponível ao lado do APK na [release 1.0.8](https://github.com/Sanzenkai01/Gla-Wiki-Mobile/releases/tag/v1.0.8) antes de instalar.
+Baixe o arquivo da versão 1.0.8 e abra-o no celular para instalar. Depois, siga as instruções exibidas pelo Android.
 
-## Recursos
+## O que o aplicativo oferece
 
-- Página inicial, categorias, artigos, busca e navegação entre links internos.
-- Renderização móvel de tabelas e imagens por WebView restrito.
+- Página inicial com informações da Wiki.
+- Navegação por categorias e artigos.
+- Busca de conteúdo.
+- Tabelas e imagens ajustadas para o celular.
 - Português e inglês.
-- Favoritos, histórico e leitura offline.
-- Sincronização segura de conteúdo público pela API da Wiki.
-- Atualização do aplicativo com verificação de SHA-256.
+- Favoritos e histórico de páginas visitadas.
+- Uso sem internet após o conteúdo ser baixado.
+- Atualização do aplicativo com confirmação antes da instalação.
 
-## Desenvolvimento
+## Sobre o projeto
 
-```powershell
-.\gradlew.bat test lintDebug assembleDebug
-```
+O Wiki GLA foi criado para facilitar o acesso da comunidade às informações públicas da Wiki GLA.
 
-Consulte [documentação da assinatura](docs/android-signing.md) para configurar uma release assinada.
-
-## Conteúdo e autorização
-
-O projeto é feito por jogadores. Somente conteúdo público é usado. O aplicativo não edita a Wiki, não faz login e não contorna bloqueios.
+Somente conteúdo público é utilizado. O aplicativo não altera a Wiki, não pede senha e não contorna bloqueios.
