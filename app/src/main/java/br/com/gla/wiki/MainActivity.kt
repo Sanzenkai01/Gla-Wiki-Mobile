@@ -850,15 +850,9 @@ private fun WikiWebView(
                 .gla-home-v4 a,.gla-home-v4 a:visited{color:$link!important}
                 .gla-home-v4 .gla-sec__title{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700;border:0}
                 .gla-home-v4 .gla-sec__title::after{content:'';height:1px;flex:1;background:$border}
-                .gla-home-v4 .gla-shortcuts{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;width:100%!important}
-                .gla-home-v4 .gla-shortcuts a{display:flex!important;box-sizing:border-box!important;align-items:center!important;justify-content:flex-start!important;width:100%!important;min-width:0!important;max-width:none!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important;white-space:normal!important;overflow:hidden!important}
-                .gla-home-v4 .gla-shortcuts i,.gla-home-v4 .gla-shortcut__support-icon{flex:0 0 18px!important}
-                .gla-home-v4 .gla-shortcuts a>span:last-child{min-width:0!important;max-width:calc(100% - 26px)!important;margin-left:8px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
-                .gla-home-v4 .gla-shortcuts a:nth-child(7){grid-column:1/-1!important;justify-self:center!important;width:calc(50% - 4px)!important}
                 .gla-home-v4 .gla-shortcuts i,.gla-home-v4 .gla-shortcut__support-icon{color:$link!important}
                 .gla-home-v4 .gla-shortcuts i{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:18px!important;height:18px!important;background-repeat:no-repeat!important;background-position:center!important;background-size:contain!important;font-size:0!important;font-style:normal!important}
                 .gla-home-v4 .gla-shortcut__support-icon{display:block!important;width:18px!important;height:18px!important;background:$link!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='m5.64 5.64 3.18 3.18m6.36 6.36 3.18 3.18m0-12.72-3.18 3.18m-6.36 6.36-3.18 3.18'/%3E%3C/svg%3E") center/contain no-repeat!important}
-                .gla-home-v4 .gla-shortcuts a{overflow:visible!important}
                 .gla-home-v4 .gla-search form{height:52px!important;border:1px solid $border!important;border-radius:14px!important;background:$panel!important}
                 .gla-home-v4 .gla-search{display:none!important}
                 .gla-home-v4 .gla-search input[type=search]{color:$pageText!important;background:transparent!important}
@@ -878,6 +872,15 @@ private fun WikiWebView(
                 .takeIf(String::isNotBlank)
                 ?.let { "<div class=\"gla-language-fallback\">$it</div>" }
                 .orEmpty()
+            val shortcutGridCss = """
+                <style>
+                html body .mw-parser-output nav.gla-shortcuts{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;width:100%!important;align-items:stretch!important}
+                html body .mw-parser-output nav.gla-shortcuts>a{display:flex!important;grid-column:auto!important;box-sizing:border-box!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;width:100%!important;min-width:0!important;max-width:none!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important;white-space:normal!important;overflow:hidden!important}
+                html body .mw-parser-output nav.gla-shortcuts>a>i,html body .mw-parser-output nav.gla-shortcuts>a>.gla-shortcut__support-icon{display:inline-flex!important;flex:0 0 18px!important;align-items:center!important;justify-content:center!important;width:18px!important;height:18px!important}
+                html body .mw-parser-output nav.gla-shortcuts>a>span:last-child{display:block!important;min-width:0!important;max-width:100%!important;margin:0!important;overflow-wrap:anywhere!important;text-overflow:clip!important;white-space:normal!important}
+                html body .mw-parser-output nav.gla-shortcuts>a:last-child{grid-column:1/-1!important;justify-self:center!important;width:calc(50% - 4px)!important}
+                </style>
+            """.trimIndent()
             val languageTag = if (language == "en") "en" else "pt-br"
             val runtimeScript = """
                 <script>
@@ -908,7 +911,7 @@ private fun WikiWebView(
                 })();
                 </script>
             """.trimIndent()
-            val html = "<html lang=\"${if (language == "en") "en" else "pt-BR"}\" data-gla-lang=\"$language\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$runtimeScript$css</head><body>$fallbackWarning${page.html}</body></html>"
+            val html = "<html lang=\"${if (language == "en") "en" else "pt-BR"}\" data-gla-lang=\"$language\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$runtimeScript$css</head><body>$fallbackWarning${page.html}$shortcutGridCss</body></html>"
             webView.loadDataWithBaseURL(page.baseUrl, html, "text/html", "UTF-8", null)
         }
     )
