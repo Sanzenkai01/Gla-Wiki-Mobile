@@ -4,9 +4,9 @@ O aplicativo Wiki GLA ajuda você a consultar a [Wiki GLA](https://wiki.gla.com.
 
 ## Baixar
 
-[Baixar a versão 1.0.8](https://github.com/Sanzenkai01/Gla-Wiki-Mobile/releases/latest/download/app-release.apk)
+[Baixar a versão 1.0.9](https://github.com/Sanzenkai01/Gla-Wiki-Mobile/releases/latest/download/app-release.apk)
 
-Baixe o arquivo da versão 1.0.8 e abra-o no celular para instalar. Depois, siga as instruções exibidas pelo Android.
+Baixe o arquivo da versão 1.0.9 e abra-o no celular para instalar. Depois, siga as instruções exibidas pelo Android.
 
 ## O que o aplicativo oferece
 
