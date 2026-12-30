@@ -29,4 +29,4 @@ Consulte [documentação da assinatura](docs/android-signing.md) para configurar
 
 ## Conteúdo e autorização
 
-O projeto foi autorizado pelo diretor da Wiki e pelo CM do GLA. Somente conteúdo público é usado. O aplicativo não edita a Wiki, não faz login e não contorna bloqueios.
+O projeto é feito por jogadores. Somente conteúdo público é usado. O aplicativo não edita a Wiki, não faz login e não contorna bloqueios.
