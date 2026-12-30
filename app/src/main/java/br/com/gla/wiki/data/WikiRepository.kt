@@ -8,11 +8,37 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.net.URLEncoder
 
 data class WikiPage(
     val title: String,
     val html: String,
     val baseUrl: String = "https://wiki.gla.com.br/"
+)
+
+data class WikiSearchResult(
+    val title: String,
+    val snippet: String,
+    val size: Long,
+    val wordCount: Int,
+    val timestamp: String,
+)
+
+data class WikiSearchPage(
+    val totalHits: Int,
+    val results: List<WikiSearchResult>,
+    val continueOffset: Int?,
+)
+
+data class CategoryMember(
+    val pageId: Int,
+    val title: String,
+    val namespace: Int,
+)
+
+data class CategoryMembersPage(
+    val items: List<CategoryMember>,
+    val continueToken: String?,
 )
 
 class WikiRepository(context: Context) {
@@ -38,32 +64,99 @@ class WikiRepository(context: Context) {
         WikiPage(parse.getString("title"), html)
     }
 
-    suspend fun search(query: String): List<String> = withContext(Dispatchers.IO) {
-        if (query.isBlank()) return@withContext emptyList()
+    suspend fun search(
+        query: String,
+        namespace: String? = null,
+        offset: Int = 0,
+    ): WikiSearchPage = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext WikiSearchPage(0, emptyList(), null)
         try {
-            val url = "https://wiki.gla.com.br/api.php?action=query&list=search&srsearch=${Uri.encode(query)}&srlimit=30&format=json"
+            val namespaceParam = namespace?.let { "&srnamespace=$it" }.orEmpty()
+            val offsetParam = if (offset > 0) "&sroffset=$offset" else ""
+            val url = buildSearchUrl(query, namespaceParam, offsetParam)
             val json = getJson(url)
-            val items = json.getJSONObject("query").getJSONArray("search")
-            (0 until items.length()).map { items.getJSONObject(it).getString("title") }
+            val queryObject = json.getJSONObject("query")
+            val items = queryObject.getJSONArray("search")
+            val results = (0 until items.length()).map { index ->
+                val item = items.getJSONObject(index)
+                WikiSearchResult(
+                    title = item.getString("title"),
+                    snippet = item.optString("snippet"),
+                    size = item.optLong("size"),
+                    wordCount = item.optInt("wordcount"),
+                    timestamp = item.optString("timestamp"),
+                )
+            }
+
+            val total = queryObject.optJSONObject("searchinfo")?.optInt("totalhits") ?: results.size
+            val continueOffset = json.optJSONObject("continue")?.optInt("sroffset")
+            if (results.isNotEmpty() || total > 0) {
+                WikiSearchPage(total, results, continueOffset)
+            } else {
+                val allLocal = filterLocalTitles(bundleTitles(), query)
+                val local = allLocal
+                    .drop(offset)
+                    .take(10)
+                    .map { WikiSearchResult(it, "", 0L, 0, "") }
+                WikiSearchPage(allLocal.size, local, null)
+            }
         } catch (_: Exception) {
-            filterLocalTitles(bundleTitles(), query)
+            val local = filterLocalTitles(bundleTitles(), query)
+                .drop(offset)
+                .take(10)
+                .map { WikiSearchResult(it, "", 0L, 0, "") }
+            WikiSearchPage(local.size, local, null)
         }
     }
 
     suspend fun categories(): List<String> = withContext(Dispatchers.IO) {
-        val url = "https://wiki.gla.com.br/api.php?action=query&list=allcategories&aclimit=100&format=json"
-        val json = getJson(url)
-        json.getJSONObject("query").getJSONArray("allcategories").let { items ->
-            (0 until items.length()).map { items.getJSONObject(it).getString("*") }
+        try {
+            val url = "https://wiki.gla.com.br/api.php?action=query&list=allcategories&aclimit=100&format=json"
+            val json = getJson(url)
+            json.getJSONObject("query").getJSONArray("allcategories").let { items ->
+                (0 until items.length()).map { items.getJSONObject(it).getString("*") }
+            }
+        } catch (_: Exception) {
+            val file = bundleDir.resolve("categories.json")
+            if (!file.exists()) emptyList()
+            else JSONObject(file.readText()).optJSONArray("categories")?.let { items ->
+                (0 until items.length()).map { items.getString(it) }
+            }.orEmpty()
         }
     }
 
-    suspend fun categoryMembers(category: String): List<String> = withContext(Dispatchers.IO) {
-        val url = "https://wiki.gla.com.br/api.php?action=query&list=categorymembers&cmtitle=${Uri.encode("Categoria:$category")}&cmnamespace=0&cmlimit=100&format=json"
-        val json = getJson(url)
-        json.getJSONObject("query").getJSONArray("categorymembers").let { items ->
-            (0 until items.length()).map { items.getJSONObject(it).getString("title") }
+    suspend fun categoryMembers(
+        category: String,
+        continueToken: String? = null,
+    ): CategoryMembersPage = withContext(Dispatchers.IO) {
+        try {
+            val continueParam = continueToken?.let { "&cmcontinue=${Uri.encode(it)}" }.orEmpty()
+            val url = "https://wiki.gla.com.br/api.php?action=query&list=categorymembers&cmtitle=${Uri.encode("Categoria:$category")}&cmnamespace=0%7C14%7C6&cmprop=ids%7Ctitle%7Csortkey&cmlimit=50&format=json$continueParam"
+            val json = getJson(url)
+            val items = json.getJSONObject("query").getJSONArray("categorymembers")
+            val members = (0 until items.length()).map { index ->
+                val item = items.getJSONObject(index)
+                CategoryMember(item.optInt("pageid"), item.getString("title"), item.optInt("ns"))
+            }
+            CategoryMembersPage(members, json.optJSONObject("continue")?.optString("cmcontinue"))
+        } catch (_: Exception) {
+            readBundleCategoryMembers(category)
         }
+    }
+
+    private fun readBundleCategoryMembers(category: String): CategoryMembersPage {
+        val file = bundleDir.resolve("category-members.json")
+        if (!file.exists()) return CategoryMembersPage(emptyList(), null)
+        val root = JSONObject(file.readText())
+        val items = root.optJSONObject(category) ?: return CategoryMembersPage(emptyList(), null)
+        val members = items.optJSONArray("members") ?: return CategoryMembersPage(emptyList(), null)
+        return CategoryMembersPage(
+            (0 until members.length()).map { index ->
+                val item = members.getJSONObject(index)
+                CategoryMember(item.optInt("pageid"), item.getString("title"), item.optInt("ns"))
+            },
+            null,
+        )
     }
 
     suspend fun bundleTitles(): List<String> = withContext(Dispatchers.IO) {
@@ -72,6 +165,11 @@ class WikiRepository(context: Context) {
         val manifest = JSONObject(manifestFile.readText())
         val pages = manifest.optJSONObject("pages") ?: return@withContext emptyList()
         pages.keys().asSequence().toList()
+    }
+
+    companion object {
+        internal fun buildSearchUrl(query: String, namespaceParam: String, offsetParam: String): String =
+            "https://wiki.gla.com.br/api.php?action=query&list=search&srsearch=${URLEncoder.encode(query, "UTF-8")}&srwhat=text&srlimit=10&srprop=snippet%7Csize%7Cwordcount%7Ctimestamp$namespaceParam$offsetParam&format=json"
     }
 
     private fun getJson(url: String): JSONObject {

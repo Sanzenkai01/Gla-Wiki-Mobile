@@ -40,6 +40,43 @@ def all_page_titles():
         params.update(data["continue"])
 
 
+def all_categories():
+    categories = []
+    params = {"action": "query", "list": "allcategories", "aclimit": "500", "format": "json"}
+    while True:
+        data = api(params)
+        categories.extend(category["*"] for category in data["query"]["allcategories"])
+        if "continue" not in data:
+            return categories
+        params.update(data["continue"])
+
+
+def category_members(category):
+    members = []
+    params = {
+        "action": "query",
+        "list": "categorymembers",
+        "cmtitle": f"Categoria:{category}",
+        "cmnamespace": "0|14|6",
+        "cmprop": "ids|title|sortkey",
+        "cmlimit": "500",
+        "format": "json",
+    }
+    while True:
+        data = api(params)
+        members.extend(
+            {
+                "pageid": item.get("pageid"),
+                "title": item.get("title"),
+                "ns": item.get("ns"),
+            }
+            for item in data["query"]["categorymembers"]
+        )
+        if "continue" not in data:
+            return members
+        params.update(data["continue"])
+
+
 def changed_titles(state):
     since = state.get("last_sync")
     if not since:
@@ -137,6 +174,23 @@ def build_package(state, output):
         shutil.rmtree(build_dir)
     (build_dir / "pages").mkdir(parents=True)
     (build_dir / "assets").mkdir()
+
+    categories = all_categories()
+    category_map = {}
+    for index, category in enumerate(categories):
+        try:
+            category_map[category] = {"members": category_members(category)}
+            time.sleep(0.05)
+        except Exception as error:
+            print(f"Aviso: categoria ignorada {category}: {error}", file=sys.stderr)
+    (build_dir / "categories.json").write_text(
+        json.dumps({"categories": categories}, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    (build_dir / "category-members.json").write_text(
+        json.dumps(category_map, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
 
     background_url = "https://wiki.gla.com.br/images/c/c5/GLA_Background.png"
     decoration_url = "https://wiki.gla.com.br/images/0/03/Vivi_Natal_Santa_Urouge.webp"

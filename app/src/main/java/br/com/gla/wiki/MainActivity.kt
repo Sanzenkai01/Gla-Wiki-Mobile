@@ -6,6 +6,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Base64
+import android.text.Html
+import android.text.Spanned
+import android.graphics.Typeface
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -20,10 +23,16 @@ import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -37,6 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Category
@@ -64,6 +74,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,6 +106,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import br.com.gla.wiki.data.WikiPage
 import br.com.gla.wiki.data.WikiRepository
+import br.com.gla.wiki.data.WikiSearchPage
+import br.com.gla.wiki.data.WikiSearchResult
+import br.com.gla.wiki.data.CategoryMember
 import br.com.gla.wiki.data.SyncWorker
 import br.com.gla.wiki.ui.WikiBackground
 import br.com.gla.wiki.ui.WikiTheme
@@ -231,6 +245,58 @@ private enum class AppDestination(val route: String) {
     History("history"),
     Search("search"),
     About("about")
+}
+
+private enum class SearchFilter(val label: String, val namespace: String?) {
+    CONTENT("Páginas de conteúdo", "0"),
+    MEDIA("Multimídia", "6"),
+    ALL("Tudo", null),
+    ADVANCED("Avançado", "0|6|14"),
+}
+
+private fun searchSnippet(snippet: String): AnnotatedString {
+    val spanned = Html.fromHtml(snippet, Html.FROM_HTML_MODE_LEGACY)
+    val builder = AnnotatedString.Builder(spanned.toString())
+    val spans = spanned.getSpans(0, spanned.length, android.text.style.StyleSpan::class.java)
+    spans.forEach { span ->
+        if (span.style and Typeface.BOLD != 0) {
+            builder.addStyle(
+                SpanStyle(fontWeight = FontWeight.Bold),
+                spanned.getSpanStart(span),
+                spanned.getSpanEnd(span),
+            )
+        }
+    }
+    return builder.toAnnotatedString()
+}
+
+private fun formatSearchTimestamp(timestamp: String): String =
+    timestamp.substringBefore("T").ifBlank { "" }
+
+private fun formatSearchSize(bytes: Long): String =
+    if (bytes <= 0L) "" else "$bytes B"
+
+private fun wikiSvgIconCss(color: String): String {
+    fun icon(path: String, width: Int, height: Int): String {
+        val svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $width $height"><path fill="$color" d="$path"/></svg>"""
+        return Base64.encodeToString(svg.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    }
+    fun rule(selector: String, path: String, width: Int, height: Int): String =
+        "$selector{background-image:url(\"data:image/svg+xml;base64,${icon(path,width,height)}\")!important}"
+    val download = "M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32V274.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7V32zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V416c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352H64zm368 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z"
+    val discord = "M524.531,69.836a1.5,1.5,0,0,0-.764-.7A485.065,485.065,0,0,0,404.081,32.03a1.816,1.816,0,0,0-1.923,.91,337.461,337.461,0,0,0-14.9,30.6,447.311,447.311,0,0,0-134.44,0,309.57,309.57,0,0,0-15.145-30.6,1.89,1.89,0,0,0-1.924-.91A483.2,483.2,0,0,0,116.4,69.136a1.712,1.712,0,0,0-.788,.676C39.068,183.651,18.186,294.69,28.43,404.354a2.016,2.016,0,0,0,.765,1.377A486.041,486.041,0,0,0,146.29,450.5a1.9,1.9,0,0,0,2.06-.676,348.5,348.5,0,0,0,29.13-47.3,1.865,1.865,0,0,0-1.023-2.6,321.16,321.16,0,0,1-48.4-23.14,1.878,1.878,0,0,1-.185-3.113,251.2,251.2,0,0,0,9.56-7.58,1.8,1.8,0,0,1,1.867-.207,346.5,346.5,0,0,0,294.12,0,1.8,1.8,0,0,1,1.89,.205,242.3,242.3,0,0,0,9.56,7.58,1.88,1.88,0,0,1-.18,3.113,302.2,302.2,0,0,1-48.4,23.14,1.864,1.864,0,0,0-1.02,2.6,392.4,392.4,0,0,0,29.13,47.3,1.9,1.9,0,0,0,2.06,.676A485.563,485.563,0,0,0,610.8,405.731a1.97,1.97,0,0,0,.765-1.377C623.157,278.8,590.67,169.6,524.531,69.836ZM222.491,337.3c-29.1,0-52.92-26.73-52.92-59.6s23.4-59.6,52.92-59.6c29.75,0,53.42,26.73,52.92,59.6C275.411,310.57,252.1,337.3,222.491,337.3Zm195.018,0c-29.1,0-52.92-26.73-52.92-59.6s23.4-59.6,52.92-59.6c29.75,0,53.42,26.73,52.92,59.6C470.429,310.57,447.21,337.3,417.509,337.3Z"
+    val heart = "M47.6 300.4L228.3 469.1c7.5 7 17.4 10.9 27.7 10.9s20.2-3.9 27.7-10.9L464.4 300.4c30.4-28.3 47.6-68 47.6-109.5v-5.8c0-69.9-50.5-129.5-119.4-141C336.6 36.2 290.3 51.3 256 85.3 221.7 51.3 175.4 36.2 119.4 44.1 50.5 55.5 0 115.1 0 185v5.8c0 41.5 17.2 81.2 47.6 109.6z"
+    val youtube = "M549.655 124.083c-6.281-23.65-24.787-42.276-48.284-48.597C458.781 64 288 64 288 64S117.22 64 74.629 75.486c-23.497 6.321-42.003 24.947-48.284 48.597C16 164.8 16 256 16 256s0 91.2 10.345 131.917c6.281 23.65 24.787 42.276 48.284 48.597C117.22 448 288 448 288 448s170.78 0 213.371-11.486c23.497-6.321 42.003-24.947 48.284-48.597C560 347.2 560 256 560 256s0-91.2-10.345-131.917zM232 336V176l142 80-142 80z"
+    val tiktok = "M448,209.91a210.06,210.06,0,0,1-122.77-39.25V349.38A162.55,162.55,0,1,1,185,188.5V266.9a85.33,85.33,0,1,0,56.3,80.11V0h85.2A125.1,125.1,0,0,0,448,125.1Z"
+    val instagram = "M224.1 141c-63.6 0-114.9 51.3-114.9 114.9S160.5 370.8 224.1 370.8 339 319.5 339 255.9 287.7 141 224.1 141zm0 189.6c-41.1 0-74.7-33.5-74.7-74.7s33.5-74.7 74.7-74.7 74.7 33.5 74.7 74.7-33.6 74.7-74.7 74.7zm146.4-194.3c0 14.9-12 26.8-26.8 26.8-14.9 0-26.8-12-26.8-26.8s12-26.8 26.8-26.8 26.8 12 26.8 26.8zm76.1 27.2c-1.7-35.9-9.9-67.7-36.2-93.9-26.2-26.2-58-34.4-93.9-36.2-37-2.1-147.9-2.1-184.9 0-35.8 1.7-67.6 9.9-93.9 36.1S7.5 80.1 5.7 116c-2.1 37-2.1 147.9 0 184.9 1.7 35.9 9.9 67.7 36.2 93.9s58 34.4 93.9 36.2c37 2.1 147.9 2.1 184.9 0 35.9-1.7 67.7-9.9 93.9-36.2 26.2-26.2 34.4-58 36.2-93.9 2.1-37 2.1-147.8 0-184.8zM398.8 388c-7.8 19.6-22.9 34.7-42.6 42.6-29.5 11.7-99.5 9-132.1 9s-102.7 2.6-132.1-9c-19.6-7.8-34.7-22.9-42.6-42.6-11.7-29.5-9-99.5-9-132.1s-2.6-102.7 9-132.1c7.8-19.6 22.9-34.7 42.6-42.6 29.5-11.7 99.5-9 132.1-9s102.7-2.6 132.1-9c19.6 7.8 34.7 22.9 42.6 42.6 11.7 29.5 9 99.5 9 132.1s2.7 102.7-9 132.1z"
+    return listOf(
+        rule(".gla-home-v4 .gla-shortcuts .fa-download", download, 512, 512),
+        rule(".gla-home-v4 .gla-shortcuts .fa-discord", discord, 640, 512),
+        rule(".gla-home-v4 .gla-shortcuts .fa-heart", heart, 512, 512),
+        rule(".gla-home-v4 .gla-shortcuts .fa-youtube", youtube, 576, 512),
+        rule(".gla-home-v4 .gla-shortcuts .fa-tiktok", tiktok, 448, 512),
+        rule(".gla-home-v4 .gla-shortcuts .fa-instagram", instagram, 448, 512),
+    ).joinToString("")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -530,6 +596,15 @@ private fun ArticleScreen(
     active: Boolean = true,
     onOpen: (String) -> Unit
 ) {
+    if (title.startsWith("Categoria:", ignoreCase = true)) {
+        CategoryMembersScreen(
+            repository = repository,
+            category = title.removePrefix("Categoria:").removePrefix("categoria:"),
+            modifier = modifier,
+            onOpen = onOpen,
+        )
+        return
+    }
     var page by remember(title) { mutableStateOf<WikiPage?>(null) }
     var error by remember(title) { mutableStateOf<String?>(null) }
     LaunchedEffect(title) {
@@ -602,27 +677,10 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
             val link = if (darkTheme) "#86B0D8" else "#1D5CA8"
             val panel = if (darkTheme) "#2A2E33" else "#DFE6EE"
             val border = if (darkTheme) "#3A3F45" else "#AEBBC6"
-            val solidFont = Base64.encodeToString(
-                webView.context.assets.open("fontawesome/fa-solid-900.woff2").use { it.readBytes() },
-                Base64.NO_WRAP,
-            )
-            val brandsFont = Base64.encodeToString(
-                webView.context.assets.open("fontawesome/fa-brands-400.woff2").use { it.readBytes() },
-                Base64.NO_WRAP,
-            )
+            val svgIconCss = wikiSvgIconCss(link)
             val css = """
                 <style>
-                @font-face{font-family:'Font Awesome 6 Free';font-style:normal;font-weight:900;font-display:block;src:url(data:font/woff2;base64,$solidFont) format('woff2')}
-                @font-face{font-family:'Font Awesome 6 Brands';font-style:normal;font-weight:400;font-display:block;src:url(data:font/woff2;base64,$brandsFont) format('woff2')}
-                .fa-solid,.fas{font-family:'Font Awesome 6 Free'!important;font-weight:900!important}
-                .fa-brands,.fab{font-family:'Font Awesome 6 Brands'!important;font-weight:400!important}
-                .fa-download:before{content:'\\f019'}
-                .fa-discord:before{content:'\\f392'}
-                .fa-heart:before{content:'\\f004'}
-                .fa-youtube:before{content:'\\f167'}
-                .fa-tiktok:before{content:'\\e07b'}
-                .fa-instagram:before{content:'\\f16d'}
-                .fa-magnifying-glass:before,.fa-search:before{content:'\\f002'}
+                $svgIconCss
                 html,body{background:$pageBg!important;color:$pageText!important}
                 body{margin:12px;font-family:'Noto Sans','Segoe UI',sans-serif;font-size:15px;line-height:1.7}
                 img{max-width:100%!important;height:auto!important}
@@ -638,7 +696,7 @@ private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> 
                 .gla-home-v4 .gla-shortcuts{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px!important;width:100%!important}
                 .gla-home-v4 .gla-shortcuts a{display:flex!important;align-items:center!important;justify-content:flex-start!important;min-height:48px!important;padding:8px 10px!important;border:1px solid $border!important;border-radius:10px!important;background:$panel!important;color:$link!important;font-weight:600!important}
                 .gla-home-v4 .gla-shortcuts i,.gla-home-v4 .gla-shortcut__support-icon{color:$link!important}
-                .gla-home-v4 .gla-shortcuts i{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:18px!important;height:18px!important;font-size:16px!important;font-style:normal!important}
+                .gla-home-v4 .gla-shortcuts i{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:18px!important;height:18px!important;background-repeat:no-repeat!important;background-position:center!important;background-size:contain!important;font-size:0!important;font-style:normal!important}
                 .gla-home-v4 .gla-shortcut__support-icon{display:block!important;width:18px!important;height:18px!important;background:$link!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='m5.64 5.64 3.18 3.18m6.36 6.36 3.18 3.18m0-12.72-3.18 3.18m-6.36 6.36-3.18 3.18'/%3E%3C/svg%3E") center/contain no-repeat!important}
                 .gla-home-v4 .gla-shortcuts a{overflow:visible!important}
                 .gla-home-v4 .gla-search form{height:52px!important;border:1px solid $border!important;border-radius:14px!important;background:$panel!important}
@@ -694,21 +752,24 @@ private fun HomeScreen(
     onOpen: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<String>>(emptyList()) }
+    var searchPage by remember { mutableStateOf<WikiSearchPage?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(SearchFilter.CONTENT) }
+    var offset by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    fun runSearch() {
+    fun runSearch(nextOffset: Int = 0) {
         if (query.isBlank()) return
+        offset = nextOffset
         loading = true
         error = false
         searched = true
         scope.launch {
             try {
-                results = repository.search(query)
+                searchPage = repository.search(query, filter.namespace, offset)
             } catch (_: Exception) {
-                results = emptyList()
+                searchPage = null
                 error = true
             } finally {
                 loading = false
@@ -722,10 +783,10 @@ private fun HomeScreen(
                 query = it
                 searched = false
                 error = false
-                results = emptyList()
+                searchPage = null
             },
             modifier = Modifier.fillMaxWidth().padding(12.dp),
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -745,17 +806,20 @@ private fun HomeScreen(
                 Text("Não foi possível buscar agora.")
                 Button(onClick = ::runSearch) { Text("Tentar novamente") }
             }
-        } else if (searched && results.isEmpty()) {
-            Text("Nada encontrado", modifier = Modifier.padding(12.dp))
-        } else if (results.isNotEmpty()) {
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                items(results) { title ->
-                    Card(
-                        onClick = { onOpen(title) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    ) { Text(title, modifier = Modifier.padding(16.dp)) }
-                }
-            }
+        } else if (searched) {
+            SearchResultList(
+                page = searchPage,
+                filter = filter,
+                offset = offset,
+                onFilter = {
+                    filter = it
+                    runSearch(0)
+                },
+                onPrevious = { runSearch((offset - 10).coerceAtLeast(0)) },
+                onNext = { searchPage?.continueOffset?.let(::runSearch) },
+                onOpen = onOpen,
+                modifier = Modifier.weight(1f),
+            )
         } else {
             ArticleScreen(
                 title = "Página principal",
@@ -772,21 +836,24 @@ private fun HomeScreen(
 @Composable
 private fun SearchScreen(repository: WikiRepository, language: String, onOpen: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<String>>(emptyList()) }
+    var searchPage by remember { mutableStateOf<WikiSearchPage?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(SearchFilter.CONTENT) }
+    var offset by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    fun runSearch() {
+    fun runSearch(nextOffset: Int = 0) {
         if (query.isBlank()) return
+        offset = nextOffset
         loading = true
         error = false
         searched = true
         scope.launch {
             try {
-                results = repository.search(query)
+                searchPage = repository.search(query, filter.namespace, offset)
             } catch (_: Exception) {
-                results = emptyList()
+                searchPage = null
                 error = true
             } finally {
                 loading = false
@@ -799,7 +866,7 @@ private fun SearchScreen(repository: WikiRepository, language: String, onOpen: (
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
             leadingIcon = {
-                Icon(Icons.Filled.Search, contentDescription = null)
+                Icon(painterResource(R.drawable.ic_search), contentDescription = null)
             },
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -821,15 +888,189 @@ private fun SearchScreen(repository: WikiRepository, language: String, onOpen: (
                 Text(if (language == "pt") "Não foi possível buscar agora." else "The search could not be completed.")
                 Button(onClick = ::runSearch) { Text(if (language == "pt") "Tentar novamente" else "Try again") }
             }
-        } else if (searched && results.isEmpty()) {
-            Text(if (language == "pt") "Nada encontrado" else "No results")
+        } else if (searched) {
+            SearchResultList(
+                page = searchPage,
+                filter = filter,
+                offset = offset,
+                onFilter = {
+                    filter = it
+                    runSearch(0)
+                },
+                onPrevious = { runSearch((offset - 10).coerceAtLeast(0)) },
+                onNext = { searchPage?.continueOffset?.let(::runSearch) },
+                onOpen = onOpen,
+                modifier = Modifier.weight(1f),
+            )
         } else {
-            LazyColumn {
-                items(results) { title ->
-                    Card(onClick = { onOpen(title) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Text(title, modifier = Modifier.padding(16.dp))
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SearchResultList(
+    page: WikiSearchPage?,
+    filter: SearchFilter,
+    offset: Int,
+    onFilter: (SearchFilter) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val results = page?.results.orEmpty()
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SearchFilter.entries.forEach { item ->
+                FilterChip(
+                    selected = item == filter,
+                    onClick = { onFilter(item) },
+                    label = { Text(item.label) },
+                )
+            }
+        }
+        if (page == null || results.isEmpty()) {
+            Text(
+                "Nada encontrado",
+                modifier = Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            return
+        }
+        Text(
+            "${page.totalHits} resultados",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            items(results) { result ->
+                SearchResultCard(result, onOpen)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TextButton(onClick = onPrevious, enabled = offset > 0) {
+                Text("Anterior")
+            }
+            TextButton(onClick = onNext, enabled = page.continueOffset != null) {
+                Text("Próxima")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultCard(result: WikiSearchResult, onOpen: (String) -> Unit) {
+    Card(
+        onClick = { onOpen(result.title) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(result.title, style = MaterialTheme.typography.titleMedium)
+            if (result.snippet.isNotBlank()) {
+                Text(searchSnippet(result.snippet), style = MaterialTheme.typography.bodyMedium)
+            }
+            val details = buildList {
+                if (result.size > 0L) add(formatSearchSize(result.size))
+                if (result.wordCount > 0) add("${result.wordCount} palavras")
+                formatSearchTimestamp(result.timestamp).takeIf(String::isNotBlank)?.let(::add)
+            }
+            if (details.isNotEmpty()) {
+                Text(
+                    details.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryMembersScreen(
+    repository: WikiRepository,
+    category: String,
+    modifier: Modifier = Modifier,
+    onOpen: (String) -> Unit,
+) {
+    var members by remember(category) { mutableStateOf<List<CategoryMember>>(emptyList()) }
+    var continueToken by remember(category) { mutableStateOf<String?>(null) }
+    var loading by remember(category) { mutableStateOf(true) }
+    var error by remember(category) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun load(reset: Boolean = false) {
+        loading = true
+        error = false
+        if (reset) members = emptyList()
+        val token = if (reset) null else continueToken
+        scope.launch {
+            try {
+                val page = repository.categoryMembers(category, token)
+                members = if (reset) page.items else members + page.items
+                continueToken = page.continueToken
+            } catch (_: Exception) {
+                error = true
+            } finally {
+                loading = false
+            }
+        }
+    }
+    LaunchedEffect(category) { load(reset = true) }
+    Column(modifier = modifier.fillMaxSize()) {
+        Text(
+            if (category.isBlank()) "Categoria" else "Categoria: $category",
+            modifier = Modifier.padding(16.dp),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (loading && members.isEmpty()) {
+            CircularProgressIndicator(modifier = Modifier.padding(16.dp))
+        } else if (error && members.isEmpty()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Não foi possível carregar esta categoria.", color = MaterialTheme.colorScheme.onSurface)
+                Button(onClick = { load(reset = true) }) { Text("Tentar novamente") }
+            }
+        } else if (members.isEmpty()) {
+            Text("Esta categoria não possui itens.", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurface)
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(members) { member ->
+                    Card(
+                        onClick = { onOpen(member.title) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(member.title, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                when (member.namespace) {
+                                    14 -> "Subcategoria"
+                                    6 -> "Arquivo"
+                                    else -> "Página"
+                                },
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
+            }
+            if (continueToken != null) {
+                Button(
+                    onClick = { load(reset = false) },
+                    modifier = Modifier.padding(12.dp),
+                ) { Text("Carregar mais") }
             }
         }
     }
