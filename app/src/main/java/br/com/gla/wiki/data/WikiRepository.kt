@@ -58,14 +58,14 @@ class WikiRepository(context: Context) {
         json.getJSONObject("query").getJSONArray("categorymembers").let { items ->
             (0 until items.length()).map { items.getJSONObject(it).getString("title") }
         }
+    }
 
-        suspend fun bundleTitles(): List<String> = withContext(Dispatchers.IO) {
-            val manifestFile = bundleDir.resolve("manifest.json")
-            if (!manifestFile.exists()) return@withContext emptyList()
-            val manifest = JSONObject(manifestFile.readText())
-            val pages = manifest.optJSONObject("pages") ?: return@withContext emptyList()
-            pages.keys().asSequence().toList()
-        }
+    suspend fun bundleTitles(): List<String> = withContext(Dispatchers.IO) {
+        val manifestFile = bundleDir.resolve("manifest.json")
+        if (!manifestFile.exists()) return@withContext emptyList()
+        val manifest = JSONObject(manifestFile.readText())
+        val pages = manifest.optJSONObject("pages") ?: return@withContext emptyList()
+        pages.keys().asSequence().toList()
     }
 
     private fun getJson(url: String): JSONObject {

@@ -62,6 +62,9 @@ import androidx.navigation.compose.rememberNavController
 import br.com.gla.wiki.data.WikiPage
 import br.com.gla.wiki.data.WikiRepository
 import br.com.gla.wiki.data.SyncWorker
+import br.com.gla.wiki.data.AppUpdate
+import br.com.gla.wiki.data.AppUpdateInstaller
+import br.com.gla.wiki.data.AppUpdateRepository
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -69,6 +72,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
+import android.widget.Toast
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,24 +82,24 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 WikiApp(applicationContext)
             }
-
-            private fun MainActivity.scheduleWikiSync() {
-                WorkManager.getInstance(this).enqueueUniqueWork(
-                    "wiki-data-sync-now",
-                    androidx.work.ExistingWorkPolicy.REPLACE,
-                    OneTimeWorkRequestBuilder<SyncWorker>().build()
-                )
-                val work = PeriodicWorkRequestBuilder<SyncWorker>(12, TimeUnit.HOURS)
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
-                    .build()
-                WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-                    "wiki-data-sync",
-                    ExistingPeriodicWorkPolicy.KEEP,
-                    work
-                )
-            }
         }
     }
+}
+
+private fun MainActivity.scheduleWikiSync() {
+    WorkManager.getInstance(this).enqueueUniqueWork(
+        "wiki-data-sync-now",
+        androidx.work.ExistingWorkPolicy.REPLACE,
+        OneTimeWorkRequestBuilder<SyncWorker>().build()
+    )
+    val work = PeriodicWorkRequestBuilder<SyncWorker>(12, TimeUnit.HOURS)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+        .build()
+    WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+        "wiki-data-sync",
+        ExistingPeriodicWorkPolicy.KEEP,
+        work
+    )
 }
 
 private enum class AppDestination(val route: String) {
@@ -115,6 +119,16 @@ private fun WikiApp(context: Context) {
     val prefs = remember { context.getSharedPreferences("wiki_gla", Context.MODE_PRIVATE) }
     var language by remember { mutableStateOf(prefs.getString("language", "pt") ?: "pt") }
     var selectedPage by remember { mutableStateOf<String?>(null) }
+    var update by remember { mutableStateOf<AppUpdate?>(null) }
+    var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        try {
+            update = AppUpdateRepository(context).check(BuildConfig.VERSION_NAME)
+        } catch (_: Exception) {
+            // Falha ao verificar atualização não impede o uso do app.
+        }
+    }
     var favoriteTitles by remember {
         mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet().orEmpty())
     }
@@ -206,6 +220,45 @@ private fun WikiApp(context: Context) {
                 composable(AppDestination.About.route) {
                     AboutScreen(language)
                 }
+            }
+            update?.let { available ->
+                AlertDialog(
+                    onDismissRequest = { update = null },
+                    title = { Text(if (language == "pt") "Atualização disponível" else "Update available") },
+                    text = { Text("${available.tag}\n\n${if (language == "pt") "Baixar e verificar o SHA-256 antes de instalar?" else "Download and verify SHA-256 before installing?"}") },
+                    confirmButton = {
+                        Button(onClick = {
+                            scope.launch {
+                                try {
+                                    downloadedUpdate = AppUpdateRepository(context).downloadVerified(available)
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Falha ao validar atualização.", Toast.LENGTH_LONG).show()
+                                    update = null
+                                }
+                            }
+                        }) { Text(if (language == "pt") "Baixar" else "Download") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { update = null }) { Text(if (language == "pt") "Depois" else "Later") }
+                    }
+                )
+            }
+            downloadedUpdate?.let { apk ->
+                AlertDialog(
+                    onDismissRequest = { downloadedUpdate = null },
+                    title = { Text(if (language == "pt") "Instalar atualização?" else "Install update?") },
+                    text = { Text(if (language == "pt") "O APK foi baixado e o SHA-256 foi confirmado." else "The APK was downloaded and SHA-256 was verified.") },
+                    confirmButton = {
+                        Button(onClick = {
+                            AppUpdateInstaller.install(context, apk)
+                            downloadedUpdate = null
+                            update = null
+                        }) { Text(if (language == "pt") "Instalar" else "Install") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { downloadedUpdate = null }) { Text(if (language == "pt") "Cancelar" else "Cancel") }
+                    }
+                )
             }
         }
     }
@@ -361,7 +414,7 @@ private fun SearchScreen(repository: WikiRepository, language: String, onOpen: (
         }) { Text(if (language == "pt") "Buscar" else "Search") }
         LazyColumn {
             items(results) { title ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), onClick = { onOpen(title) }) {
+                Card(onClick = { onOpen(title) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Text(title, modifier = Modifier.padding(16.dp))
                 }
             }
@@ -382,7 +435,7 @@ private fun SavedScreen(context: Context, key: String, language: String, onOpen:
     } else {
         LazyColumn {
             items(items) { title ->
-                Card(Modifier.fillMaxWidth().padding(8.dp), onClick = { onOpen(title) }) {
+                Card(onClick = { onOpen(title) }, modifier = Modifier.fillMaxWidth().padding(8.dp)) {
                     Text(title, modifier = Modifier.padding(16.dp))
                 }
             }
