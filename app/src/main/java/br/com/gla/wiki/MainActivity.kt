@@ -2,7 +2,6 @@ package br.com.gla.wiki
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
@@ -10,7 +9,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +29,10 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +57,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -65,6 +71,8 @@ import br.com.gla.wiki.data.SyncWorker
 import br.com.gla.wiki.data.AppUpdate
 import br.com.gla.wiki.data.AppUpdateInstaller
 import br.com.gla.wiki.data.AppUpdateRepository
+import br.com.gla.wiki.ui.WikiBackground
+import br.com.gla.wiki.ui.WikiTheme
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -77,11 +85,23 @@ import android.widget.Toast
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("wiki_gla", Context.MODE_PRIVATE)
+        val darkTheme = prefs.getString("theme", "dark") != "light"
+        enableEdgeToEdge(
+            statusBarStyle = if (darkTheme) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (darkTheme) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            }
+        )
         scheduleWikiSync()
         setContent {
-            MaterialTheme {
-                WikiApp(applicationContext)
-            }
+            WikiApp(applicationContext, this)
         }
     }
 }
@@ -113,11 +133,13 @@ private enum class AppDestination(val route: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WikiApp(context: Context) {
+private fun WikiApp(context: Context, activity: ComponentActivity) {
     val nav = rememberNavController()
     val repository = remember { WikiRepository(context) }
     val prefs = remember { context.getSharedPreferences("wiki_gla", Context.MODE_PRIVATE) }
     var language by remember { mutableStateOf(prefs.getString("language", "pt") ?: "pt") }
+    var darkTheme by remember { mutableStateOf(prefs.getString("theme", "dark") != "light") }
+    var snowEnabled by remember { mutableStateOf(prefs.getBoolean("snow_enabled", true)) }
     var selectedPage by remember { mutableStateOf<String?>(null) }
     var update by remember { mutableStateOf<AppUpdate?>(null) }
     var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
@@ -134,9 +156,33 @@ private fun WikiApp(context: Context) {
     }
     val title = if (language == "pt") "Wiki GLA" else "GLA Wiki"
 
-    Scaffold(
-        topBar = {
+    LaunchedEffect(darkTheme) {
+        activity?.enableEdgeToEdge(
+            statusBarStyle = if (darkTheme) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (darkTheme) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            }
+        )
+    }
+
+    MaterialTheme(
+        colorScheme = if (darkTheme) WikiTheme.Dark else WikiTheme.Light
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            WikiBackground(darkTheme, snowEnabled, context)
+            Scaffold(
+                containerColor = Color.Transparent,
+                topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                ),
                 title = { Text(title) },
                 navigationIcon = {
                     if (selectedPage != null) {
@@ -152,6 +198,26 @@ private fun WikiApp(context: Context) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        darkTheme = !darkTheme
+                        prefs.edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+                    }) {
+                        Icon(
+                            if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                            contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema escuro"
+                        )
+                    }
+                    IconButton(onClick = {
+                        snowEnabled = !snowEnabled
+                        prefs.edit().putBoolean("snow_enabled", snowEnabled).apply()
+                    }) {
+                        Icon(
+                            Icons.Filled.AcUnit,
+                            contentDescription = if (snowEnabled) "Desligar neve" else "Ligar neve",
+                            tint = if (snowEnabled) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     TextButton(onClick = {
                         language = if (language == "pt") "en" else "pt"
                         prefs.edit().putString("language", language).apply()
@@ -185,23 +251,30 @@ private fun WikiApp(context: Context) {
         bottomBar = {
             if (selectedPage == null) BottomNav(nav, language)
         }
-    ) { padding ->
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.84f))
+                ) {
         if (selectedPage != null) {
             ArticleScreen(
                 title = selectedPage!!,
                 repository = repository,
                 context = context,
-                modifier = Modifier.padding(padding),
+                darkTheme = darkTheme,
+                modifier = Modifier.fillMaxSize(),
                 onOpen = { selectedPage = it }
             )
         } else {
             NavHost(
                 navController = nav,
                 startDestination = AppDestination.Home.route,
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.fillMaxSize()
             ) {
                 composable(AppDestination.Home.route) {
-                    ArticleScreen("Página principal", repository, context, Modifier.fillMaxSize()) {
+                    ArticleScreen("Página principal", repository, context, darkTheme, Modifier.fillMaxSize()) {
                         selectedPage = it
                     }
                 }
@@ -261,6 +334,9 @@ private fun WikiApp(context: Context) {
                 )
             }
         }
+                }
+            }
+        }
     }
 }
 
@@ -273,7 +349,7 @@ private fun BottomNav(nav: NavHostController, language: String) {
         AppDestination.Favorites to (if (language == "pt") "Favoritos" else "Favorites"),
         AppDestination.History to (if (language == "pt") "Histórico" else "History")
     )
-    NavigationBar {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
         items.forEach { (destination, label) ->
             NavigationBarItem(
                 selected = false,
@@ -301,6 +377,7 @@ private fun ArticleScreen(
     title: String,
     repository: WikiRepository,
     context: Context,
+    darkTheme: Boolean,
     modifier: Modifier = Modifier,
     onOpen: (String) -> Unit
 ) {
@@ -317,7 +394,7 @@ private fun ArticleScreen(
         }
     }
     Box(modifier.fillMaxSize()) {
-        page?.let { WikiWebView(it, onOpen) }
+        page?.let { WikiWebView(it, darkTheme, onOpen) }
         if (page == null) {
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -333,7 +410,7 @@ private fun ArticleScreen(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WikiWebView(page: WikiPage, onOpen: (String) -> Unit) {
+private fun WikiWebView(page: WikiPage, darkTheme: Boolean, onOpen: (String) -> Unit) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -358,13 +435,23 @@ private fun WikiWebView(page: WikiPage, onOpen: (String) -> Unit) {
             }
         },
         update = { webView ->
+            val pageBg = if (darkTheme) "#222529" else "#ECF0F4"
+            val pageText = if (darkTheme) "#CFCCC5" else "#1E2226"
+            val heading = if (darkTheme) "#E2DFD8" else "#16202C"
+            val link = if (darkTheme) "#86B0D8" else "#1D5CA8"
+            val panel = if (darkTheme) "#2A2E33" else "#DFE6EE"
+            val border = if (darkTheme) "#3A3F45" else "#AEBBC6"
             val css = """
                 <style>
-                body{margin:12px;font-family:Roboto,Arial,sans-serif;font-size:16px;line-height:1.55;color:#202124}
+                html,body{background:$pageBg;color:$pageText}
+                body{margin:12px;font-family:Roboto,Arial,sans-serif;font-size:16px;line-height:1.55}
                 img{max-width:100%!important;height:auto!important}
-                table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
-                a{color:#6750A4} h1,h2,h3{color:#6750A4}
+                table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;background:$panel}
+                th,td{border:1px solid $border;padding:6px}
+                a{color:$link} h1,h2,h3,h4,h5,h6{color:$heading}
                 .infobox{max-width:100%!important}
+                .gla-explore__link{position:relative;display:block!important}
+                .gla-explore__link>span:last-child{position:absolute;left:0;right:0;bottom:0;padding:7px 8px;background:#1b2430;color:#fff!important;font-weight:700}
                 </style>
             """.trimIndent()
             val html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$css</head><body>${page.html}</body></html>"

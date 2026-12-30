@@ -73,6 +73,14 @@ def parse_page(title):
     return data["parse"]["text"]["*"]
 
 
+def download_asset(src, destination):
+    request = urllib.request.Request(src, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        if response.status != 200:
+            raise RuntimeError(f"HTTP {response.status}")
+        destination.write_bytes(response.read())
+
+
 class ImageCollector(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -130,6 +138,11 @@ def build_package(state, output):
     (build_dir / "pages").mkdir(parents=True)
     (build_dir / "assets").mkdir()
 
+    background_url = "https://wiki.gla.com.br/images/c/c5/GLA_Background.png"
+    decoration_url = "https://wiki.gla.com.br/images/0/03/Vivi_Natal_Santa_Urouge.webp"
+    download_asset(background_url, build_dir / "assets" / "background.png")
+    download_asset(decoration_url, build_dir / "assets" / "seasonal-decoration.webp")
+
     page_files = {}
     assets = {}
     for index, (title, source) in enumerate(sorted(pages.items())):
@@ -154,6 +167,15 @@ def build_package(state, output):
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "page_count": len(page_files),
         "pages": page_files,
+        "assets": {
+            "background": "assets/background.png",
+            "seasonal_decoration": "assets/seasonal-decoration.webp",
+        },
+        "seasonal": {
+            "enabled": True,
+            "snow": True,
+            "decoration": "assets/seasonal-decoration.webp",
+        },
     }
     (build_dir / "manifest.json").write_text(
         json.dumps(package_manifest, ensure_ascii=False, separators=(",", ":")),
